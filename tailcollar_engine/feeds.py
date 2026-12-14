@@ -15,11 +15,11 @@ SOLANA_EXPLORER_BASE = "https://explorer.solana.com"
 POLYMARKET_GAMMA_URL = "https://gamma-api.polymarket.com/markets"
 HYPERLIQUID_INFO_URL = "https://api.hyperliquid.xyz/info"
 
-# Populated right after live Solana Devnet deployment
-TAILCOLLAR_PROGRAM_ID = "PENDING_DEVNET_DEPLOY"
-TAILCOLLAR_DEMO_VAULT_PDA = ""
-TAILCOLLAR_DEPLOY_SIG = ""
-TAILCOLLAR_REBALANCE_SIG = ""
+# Live Solana Devnet deployment proofs (verified on explorer.solana.com?cluster=devnet)
+TAILCOLLAR_PROGRAM_ID = "DKFRonJrb1JjcdHXCTjjVKtTjaryW1unZrn2ydS63MrL"
+TAILCOLLAR_DEMO_VAULT_PDA = "2kFuTjizPQYdgBTuNUs4SBSagXY23eVffmUG2NLMpCFg"
+TAILCOLLAR_DEPLOY_SIG = "VDxEetWYJ6YgRmGmr2M57MBbAncYeZHDWZcJ3qLGDtFX1uouHs5F6DPR1ehQ6frjbYEaztZ2dz8MgsngPijXHNH"
+TAILCOLLAR_REBALANCE_SIG = "47KwmByf7njdSoLjPPCUrNZzgJ4mHWYcaUW6HYiFmLqCkWdwUGuaZB5nznru9PHhARNEvXjYh8iJkFVvyQrUe2mT"
 
 
 @dataclass(frozen=True)

@@ -1,13 +1,13 @@
 {
-  "generated_at": 1797214194,
+  "generated_at": 1797215886,
   "solana_devnet": {
     "rpc_url": "https://api.devnet.solana.com",
-    "slot": 532827563,
+    "slot": 532834589,
     "reachable": true,
-    "program_id": "PENDING_DEVNET_DEPLOY",
-    "demo_vault_pda": "",
-    "deploy_sig": "",
-    "rebalance_sig": ""
+    "program_id": "DKFRonJrb1JjcdHXCTjjVKtTjaryW1unZrn2ydS63MrL",
+    "demo_vault_pda": "2kFuTjizPQYdgBTuNUs4SBSagXY23eVffmUG2NLMpCFg",
+    "deploy_sig": "VDxEetWYJ6YgRmGmr2M57MBbAncYeZHDWZcJ3qLGDtFX1uouHs5F6DPR1ehQ6frjbYEaztZ2dz8MgsngPijXHNH",
+    "rebalance_sig": "47KwmByf7njdSoLjPPCUrNZzgJ4mHWYcaUW6HYiFmLqCkWdwUGuaZB5nznru9PHhARNEvXjYh8iJkFVvyQrUe2mT"
   },
   "vault_policy": {
     "collateral_usd": 100000,
@@ -20,7 +20,7 @@
   },
   "primary_benchmark": {
     "symbol": "SOL-PERP",
-    "mark_price": 56.993,
+    "mark_price": 57.9186,
     "catalyst_question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
     "catalyst_prob_pct": 20.5,
     "optimal_shares_usd": 37735.85,
@@ -137,42 +137,42 @@
     {
       "symbol": "SOL-PERP",
       "coin": "SOL",
-      "mark_price": 56.993,
-      "funding_hourly": 3.1208e-06,
-      "funding_8h_bps": 0.25,
-      "funding_apr_pct": 2.73,
-      "volume_24h_usd": 86843818.74,
-      "open_interest_usd": 264651720.22
+      "mark_price": 57.9186,
+      "funding_hourly": 8.2192e-06,
+      "funding_8h_bps": 0.658,
+      "funding_apr_pct": 7.2,
+      "volume_24h_usd": 85362547.31,
+      "open_interest_usd": 268139753.64
     },
     {
       "symbol": "BTC-PERP",
       "coin": "BTC",
-      "mark_price": 47223.0,
-      "funding_hourly": -1.71098e-05,
-      "funding_8h_bps": -1.369,
-      "funding_apr_pct": -14.99,
-      "volume_24h_usd": 2066256005.85,
-      "open_interest_usd": 2014420269.81
+      "mark_price": 47814.0,
+      "funding_hourly": -9.5981e-06,
+      "funding_8h_bps": -0.768,
+      "funding_apr_pct": -8.41,
+      "volume_24h_usd": 2151703127.43,
+      "open_interest_usd": 2039882877.38
     },
     {
       "symbol": "ETH-PERP",
       "coin": "ETH",
-      "mark_price": 1460.8,
-      "funding_hourly": -7.4397e-06,
-      "funding_8h_bps": -0.595,
-      "funding_apr_pct": -6.52,
-      "volume_24h_usd": 508647242.95,
-      "open_interest_usd": 1122112063.29
+      "mark_price": 1482.0,
+      "funding_hourly": -7.0713e-06,
+      "funding_8h_bps": -0.566,
+      "funding_apr_pct": -6.19,
+      "volume_24h_usd": 543488245.68,
+      "open_interest_usd": 1139389097.32
     },
     {
       "symbol": "HYPE-PERP",
       "coin": "HYPE",
-      "mark_price": 60.3547,
+      "mark_price": 61.307,
       "funding_hourly": 1.25e-05,
       "funding_8h_bps": 1.0,
       "funding_apr_pct": 10.95,
-      "volume_24h_usd": 172950199.17,
-      "open_interest_usd": 1114225323.82
+      "volume_24h_usd": 179998782.65,
+      "open_interest_usd": 1130078997.24
     }
   ],
   "live_catalysts": [
@@ -184,7 +184,7 @@
       "end_date": "2027-01-28T04:59:00Z",
       "yes_prob": 0.205,
       "yes_prob_bps": 2050,
-      "volume_24h_usd": 104933.99
+      "volume_24h_usd": 104918.99
     },
     {
       "id": "701503",
@@ -192,9 +192,9 @@
       "question": "Will Bitcoin dip to $35,000 by December 31, 2026?",
       "polarity": "BEARISH_TAIL",
       "end_date": "2027-01-01T05:00:00Z",
-      "yes_prob": 0.1045,
-      "yes_prob_bps": 1045,
-      "volume_24h_usd": 87537.64
+      "yes_prob": 0.0995,
+      "yes_prob_bps": 995,
+      "volume_24h_usd": 87602.15
     },
     {
       "id": "1339768",
@@ -202,9 +202,9 @@
       "question": "Will Bitcoin dip to $40,000 by December 31, 2026?",
       "polarity": "BEARISH_TAIL",
       "end_date": "2027-01-01T05:00:00Z",
-      "yes_prob": 0.2695,
-      "yes_prob_bps": 2695,
-      "volume_24h_usd": 49449.65
+      "yes_prob": 0.245,
+      "yes_prob_bps": 2450,
+      "volume_24h_usd": 48000.59
     }
   ],
   "live_collars": [
@@ -213,9 +213,9 @@
       "coin": "SOL",
       "direction": "LONG + PUT-EVENT",
       "polarity": "BEARISH_TAIL",
-      "mark_price": 56.993,
-      "funding_apr_pct": 2.73,
-      "signed_carry_apr_pct": -2.73,
+      "mark_price": 57.9186,
+      "funding_apr_pct": 7.2,
+      "signed_carry_apr_pct": -7.2,
       "catalyst_question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
       "catalyst_prob_pct": 20.5,
       "optimal_shares_usd": 26415.0,
@@ -231,16 +231,16 @@
       "coin": "BTC",
       "direction": "LONG + PUT-EVENT",
       "polarity": "BEARISH_TAIL",
-      "mark_price": 47223.0,
-      "funding_apr_pct": -14.99,
-      "signed_carry_apr_pct": 14.99,
+      "mark_price": 47814.0,
+      "funding_apr_pct": -8.41,
+      "signed_carry_apr_pct": 8.41,
       "catalyst_question": "Will Bitcoin dip to $35,000 by December 31, 2026?",
-      "catalyst_prob_pct": 10.4,
-      "optimal_shares_usd": 23451.0,
-      "hedge_cost_pct": 2.45,
+      "catalyst_prob_pct": 10.0,
+      "optimal_shares_usd": 23320.0,
+      "hedge_cost_pct": 2.32,
       "unhedged_jvar_pct": 36.0,
       "protected_jvar_pct": 15.0,
-      "carry_breakeven_days": 29.84,
+      "carry_breakeven_days": 50.37,
       "firewall_ok": true,
       "firewall_reason": "OK"
     },
@@ -249,16 +249,16 @@
       "coin": "ETH",
       "direction": "LONG + PUT-EVENT",
       "polarity": "BEARISH_TAIL",
-      "mark_price": 1460.8,
-      "funding_apr_pct": -6.52,
-      "signed_carry_apr_pct": 6.52,
+      "mark_price": 1482.0,
+      "funding_apr_pct": -6.19,
+      "signed_carry_apr_pct": 6.19,
       "catalyst_question": "Will Bitcoin dip to $40,000 by December 31, 2026?",
-      "catalyst_prob_pct": 27.0,
-      "optimal_shares_usd": 28747.0,
-      "hedge_cost_pct": 7.75,
+      "catalyst_prob_pct": 24.5,
+      "optimal_shares_usd": 27815.0,
+      "hedge_cost_pct": 6.81,
       "unhedged_jvar_pct": 36.0,
       "protected_jvar_pct": 15.0,
-      "carry_breakeven_days": 216.95,
+      "carry_breakeven_days": 200.77,
       "firewall_ok": true,
       "firewall_reason": "OK"
     },
@@ -267,7 +267,7 @@
       "coin": "HYPE",
       "direction": "LONG + PUT-EVENT",
       "polarity": "BEARISH_TAIL",
-      "mark_price": 60.3547,
+      "mark_price": 61.307,
       "funding_apr_pct": 10.95,
       "signed_carry_apr_pct": -10.95,
       "catalyst_question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
