@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tailcollar-engine"
-version = "0.1.0"
+version = "0.2.0"
 description = "TailCollar — Solana Guarded Prediction-Perp Structured Event-Collar Engine & Jump-VaR Simulator"
 readme = "README.md"
 license = { text = "MIT" }
@@ -21,6 +21,7 @@ dev = [
 
 [project.scripts]
 tailcollar-sim = "tailcollar_engine.simulator:main"
+tailcollar-keeper = "tailcollar_engine.keeper:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

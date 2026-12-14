@@ -8,16 +8,17 @@ import time
 from pathlib import Path
 from typing import Any
 
+from tailcollar_engine.correlation import run_basis_risk_stress_grid
 from tailcollar_engine.feeds import (
     fetch_live_catalyst_markets,
     fetch_live_perp_markets,
     probe_solana_devnet,
 )
+from tailcollar_engine.keeper import fetch_live_pyth_devnet_quote
 from tailcollar_engine.risk_firewall import (
     VaultPolicySpec,
     build_payoff_curve,
     check_guarded_rebalance,
-    run_jump_diffusion_mc,
     solve_optimal_collar,
 )
 
@@ -77,6 +78,7 @@ def run_tailcollar_snapshot(
     perps: list[dict[str, Any]] = []
     catalysts: list[dict[str, Any]] = []
     devnet = probe_solana_devnet() if include_live_feeds else None
+    pyth_quote = fetch_live_pyth_devnet_quote() if include_live_feeds else None
 
     if include_live_feeds:
         try:
@@ -113,7 +115,7 @@ def run_tailcollar_snapshot(
         funding_rate_hourly=sol_perp["funding_hourly"],
     )
 
-    mc = run_jump_diffusion_mc(
+    basis_risk_stress = run_basis_risk_stress_grid(
         collateral_usd=100_000.0,
         perp_notional_usd=250_000.0,
         hedge_shares_usd=plan.optimal_shares_e6 / 1e6,
@@ -123,6 +125,18 @@ def run_tailcollar_snapshot(
         horizon_days=7.0,
         n_paths=10_000,
     )
+    rho1 = basis_risk_stress[0]
+    mc = {
+        "paths": 10_000,
+        "leverage": rho1["leverage"],
+        "unhedged_var99_pct": rho1["unhedged_var99_pct"],
+        "collar_var99_pct": rho1["collar_var99_pct"],
+        "unhedged_cvar99_pct": rho1["unhedged_cvar99_pct"],
+        "collar_cvar99_pct": rho1["collar_cvar99_pct"],
+        "cvar_reduction_pct": rho1["cvar_reduction_pct"],
+        "unhedged_liquidation_prob_pct": rho1["unhedged_liq_prob_pct"],
+        "collar_liquidation_prob_pct": rho1["collar_liq_prob_pct"],
+    }
 
     payoff = build_payoff_curve(
         collateral_usd=100_000.0,
@@ -180,6 +194,16 @@ def run_tailcollar_snapshot(
             "demo_vault_pda": devnet.demo_vault_pda if devnet else "",
             "deploy_sig": devnet.deploy_sig if devnet else "",
             "rebalance_sig": devnet.rebalance_sig if devnet else "",
+            "pyth_rebalance_sig": devnet.pyth_rebalance_sig if devnet else "",
+            "settle_sig": devnet.settle_sig if devnet else "",
+        },
+        "pyth_oracle": pyth_quote
+        or {
+            "reachable": False,
+            "account": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+            "owner": "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
+            "spot_price_usd": sol_perp["mark_price"],
+            "conf_bps": 3,
         },
         "vault_policy": {
             "collateral_usd": 100_000,
@@ -207,6 +231,7 @@ def run_tailcollar_snapshot(
         "live_perps": perps,
         "live_catalysts": catalysts,
         "live_collars": live_collars,
+        "basis_risk_stress": basis_risk_stress,
         "firewall_matrix": firewall_matrix,
     }
 

@@ -1,6 +1,6 @@
 [package]
 name = "tailcollar"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "TailCollar — Solana Guarded Prediction-Perp Structured Event-Collar Vault & Risk Firewall"
 license = "MIT"

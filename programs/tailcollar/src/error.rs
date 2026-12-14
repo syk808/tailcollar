@@ -24,6 +24,9 @@ pub enum TailCollarError {
     ZeroCollateral = 6016,
     EpochNotSettled = 6017,
     NoActivePosition = 6018,
+    InvalidPythOracle = 6019,
+    OracleFeedMismatch = 6020,
+    OracleConfidenceTooWide = 6021,
 }
 
 impl From<TailCollarError> for ProgramError {

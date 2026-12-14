@@ -59,8 +59,9 @@ def check_guarded_rebalance(
     oracle_publish_ts: int,
     current_unix_ts: int,
     quoted_slippage_bps: int,
+    max_future_skew_sec: int = 0,
 ) -> FirewallResult:
-    """Bit-identical Python mirror of `programs/tailcollar/src/risk.rs::check_guarded_rebalance`."""
+    """Bit-identical Python mirror of `programs/tailcollar/src/risk.rs::check_guarded_rebalance_with_skew`."""
     if vault.paused:
         return FirewallResult(False, 6002, "VaultPaused")
     if vault.perp_notional_e6 != 0 or vault.event_hedge_shares_e6 != 0:
@@ -73,9 +74,9 @@ def check_guarded_rebalance(
         return FirewallResult(False, 6008, "InvalidEventProbability")
     if oracle_publish_ts <= 0 or current_unix_ts <= 0:
         return FirewallResult(False, 6009, "StaleOracleTimestamp")
-    if oracle_publish_ts > current_unix_ts:
+    if oracle_publish_ts > current_unix_ts + max(0, max_future_skew_sec):
         return FirewallResult(False, 6010, "FutureOracleTimestamp")
-    if (current_unix_ts - oracle_publish_ts) > vault.max_oracle_staleness_sec:
+    if oracle_publish_ts < current_unix_ts and (current_unix_ts - oracle_publish_ts) > vault.max_oracle_staleness_sec:
         return FirewallResult(False, 6009, "StaleOracleTimestamp")
     if quoted_slippage_bps < 0 or quoted_slippage_bps > vault.max_slippage_bps:
         return FirewallResult(False, 6011, "SlippageLimitExceeded")

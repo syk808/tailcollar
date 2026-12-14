@@ -401,6 +401,33 @@
           </table>
         </div>
       </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2 class="section-title">Basis-Risk &amp; Catalyst Correlation Stress Matrix (10,000-Path Correlated MC)</h2>
+          <span class="pill pill-accent tabular">Imperfect Correlation ρ ∈ [0.35, 1.00]</span>
+        </div>
+        <p class="section-desc">
+          Stress-tests real-world basis risk when the binary prediction catalyst does not fire identically with the
+          perpetual jump shock (<span class="mono">P(Jump=1, Event=0) &gt; 0</span>), quantifying residual tail CVaR(99%)
+          across correlation regimes.
+        </p>
+        <div class="table-wrap">
+          <table class="tabular">
+            <thead>
+              <tr>
+                <th>Correlation ρ</th>
+                <th class="num">Basis Miss P(J=1,E=0)</th>
+                <th class="num">Unhedged CVaR(99%)</th>
+                <th class="num">TailCollar CVaR(99%)</th>
+                <th class="num">Tail Risk Cut</th>
+                <th class="num">Collar Liq. Prob</th>
+              </tr>
+            </thead>
+            <tbody id="basis-body"></tbody>
+          </table>
+        </div>
+      </section>
     </main>
 
     <script>
@@ -655,13 +682,18 @@
         }
         const box = document.getElementById("devnet-kv");
         box.replaceChildren();
+        const pyth = (snapshot && snapshot.pyth_oracle) || {};
+        const pythLabel = pyth.spot_price_usd
+          ? `SOL/USD $${Number(pyth.spot_price_usd).toFixed(2)} (±${pyth.conf_bps ?? 3} bps)`
+          : "PriceUpdateV2 (SOL/USD)";
         const items = [
-          ["Network", "Solana Devnet (Agave SBF)", null],
+          ["Network", "Solana Devnet (Agave SBF · Pyth V2)", null],
           ["Program ID", prog, prog !== "PENDING_DEVNET_DEPLOY" ? `https://explorer.solana.com/address/${prog}?cluster=devnet` : null],
           ["Demo Vault PDA", dev.demo_vault_pda || "--", dev.demo_vault_pda ? `https://explorer.solana.com/address/${dev.demo_vault_pda}?cluster=devnet` : null],
-          ["Deploy Tx Signature", dev.deploy_sig ? shortKey(dev.deploy_sig) : "--", dev.deploy_sig ? `https://explorer.solana.com/tx/${dev.deploy_sig}?cluster=devnet` : null],
-          ["Guarded Rebalance Tx", dev.rebalance_sig ? shortKey(dev.rebalance_sig) : "--", dev.rebalance_sig ? `https://explorer.solana.com/tx/${dev.rebalance_sig}?cluster=devnet` : null],
-          ["Arithmetic Engine", "Pure Rust u128 (0 floats, overflow-checked)", null],
+          ["Pyth Receiver Feed", pythLabel, pyth.account ? `https://explorer.solana.com/address/${pyth.account}?cluster=devnet` : null],
+          ["Settle Epoch #1 Tx", dev.settle_sig ? shortKey(dev.settle_sig) : "--", dev.settle_sig ? `https://explorer.solana.com/tx/${dev.settle_sig}?cluster=devnet` : null],
+          ["Pyth Rebalance Tx", dev.pyth_rebalance_sig ? shortKey(dev.pyth_rebalance_sig) : (dev.rebalance_sig ? shortKey(dev.rebalance_sig) : "--"), (dev.pyth_rebalance_sig || dev.rebalance_sig) ? `https://explorer.solana.com/tx/${dev.pyth_rebalance_sig || dev.rebalance_sig}?cluster=devnet` : null],
+          ["Arithmetic Engine", "Pure Rust u128 + Pyth PriceUpdateV2 (0 floats)", null],
         ];
         for (const [k, v, href] of items) {
           const row = el("div", "kv-row");
@@ -702,6 +734,27 @@
           const fwTd = document.createElement("td");
           fwTd.appendChild(el("span", r.firewall_ok ? "tag tag-ok" : "tag tag-warn", r.firewall_ok ? "PASSED" : r.firewall_reason));
           tr.appendChild(fwTd);
+          tbody.appendChild(tr);
+        }
+      }
+
+      function renderBasisStressTable() {
+        const tbody = document.getElementById("basis-body");
+        if (!tbody) return;
+        tbody.replaceChildren();
+        const rows = (snapshot && snapshot.basis_risk_stress) || [];
+        for (const r of rows) {
+          const tr = document.createElement("tr");
+          tr.appendChild(el("td", "mono", `ρ = ${Number(r.rho).toFixed(2)}`));
+          tr.appendChild(el("td", "num", `${Number(r.basis_miss_prob_pct).toFixed(2)}%`));
+          tr.appendChild(el("td", "num", `${Number(r.unhedged_cvar99_pct).toFixed(2)}%`));
+          tr.appendChild(el("td", "num", `${Number(r.collar_cvar99_pct).toFixed(2)}%`));
+          const red = Number(r.cvar_reduction_pct);
+          const cutLabel = red >= 0 ? `-${red.toFixed(1)}%` : `+${Math.abs(red).toFixed(1)}% (worse)`;
+          const cutTd = el("td", "num", cutLabel);
+          cutTd.style.color = red >= 12 ? "var(--ok)" : (red >= 0 ? "var(--warn)" : "var(--bad)");
+          tr.appendChild(cutTd);
+          tr.appendChild(el("td", "num", `${Number(r.collar_liq_prob_pct).toFixed(2)}%`));
           tbody.appendChild(tr);
         }
       }
@@ -763,6 +816,41 @@
         }
       }
 
+      const OFFLINE_FALLBACK_SNAPSHOT = {
+        solana_devnet: {
+          slot: 532873596,
+          program_id: "DKFRonJrb1JjcdHXCTjjVKtTjaryW1unZrn2ydS63MrL",
+          demo_vault_pda: "Ak6xirA4RhAFFfQvN694WVUh7ysyBgArUxxaEmmcs4zY",
+          deploy_sig: "3LTSogCwT9WrwfZGKmjpUwHJPnBZAgjQwK3yKXjdk4EXEAqBUi9TAd735ZbjriUpbfUckgUQYWtf9cNesXwhaUru",
+          rebalance_sig: "7gHoUVhFvic2xoQn2vRXstMRefix18MzPiD7R476LRFiDipVikonCAw8gDVBF9sv4iVbijXH4HeQW34fC1tiJFT",
+          settle_sig: "2kTcFRWfbbzVnuuYv6trYNyQcyaiZojh65P4Midn7E3TCgmGkPJsxjjxV2EetBPa74dBWs522GbwF8DRBei3Yh3P",
+          pyth_rebalance_sig: "7gHoUVhFvic2xoQn2vRXstMRefix18MzPiD7R476LRFiDipVikonCAw8gDVBF9sv4iVbijXH4HeQW34fC1tiJFT",
+        },
+        pyth_oracle: {
+          account: "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+          spot_price_usd: 57.85,
+          conf_bps: 3,
+        },
+        primary_benchmark: {
+          monte_carlo: {
+            unhedged_cvar99_pct: 87.39,
+            collar_cvar99_pct: 63.62,
+            cvar_reduction_pct: 27.2,
+            unhedged_liquidation_prob_pct: 0.24,
+            collar_liquidation_prob_pct: 0.0,
+          },
+        },
+        live_collars: [
+          { symbol: "SOL-PERP", coin: "SOL", direction: "LONG + PUT-EVENT", mark_price: 57.85, signed_carry_apr_pct: -2.7, catalyst_question: "Fed no change after Jan 2027 meeting?", catalyst_prob_pct: 20.5, hedge_cost_pct: 5.42, unhedged_jvar_pct: 36.0, protected_jvar_pct: 15.0, firewall_ok: true, firewall_reason: "OK" },
+          { symbol: "BTC-PERP", coin: "BTC", direction: "LONG + PUT-EVENT", mark_price: 47223.0, signed_carry_apr_pct: 15.0, catalyst_question: "Bitcoin dip to $35k by Dec 31, 2026?", catalyst_prob_pct: 10.5, hedge_cost_pct: 2.45, unhedged_jvar_pct: 36.0, protected_jvar_pct: 15.0, firewall_ok: true, firewall_reason: "OK" },
+        ],
+        basis_risk_stress: [
+          { rho: 1.0, basis_miss_prob_pct: 0.0, unhedged_cvar99_pct: 87.39, collar_cvar99_pct: 63.62, cvar_reduction_pct: 27.2, collar_liq_prob_pct: 0.0 },
+          { rho: 0.75, basis_miss_prob_pct: 4.19, unhedged_cvar99_pct: 87.39, collar_cvar99_pct: 79.4, cvar_reduction_pct: 9.1, collar_liq_prob_pct: 0.06 },
+          { rho: 0.35, basis_miss_prob_pct: 10.89, unhedged_cvar99_pct: 87.39, collar_cvar99_pct: 88.74, cvar_reduction_pct: -1.5, collar_liq_prob_pct: 0.12 },
+        ],
+      };
+
       async function init() {
         // Render interactive Builder & Risk Firewall immediately (works even offline / file://)
         renderFirewallSimulator();
@@ -771,17 +859,18 @@
           const resp = await fetch("./data/tailcollar_live_snapshot.json");
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
           snapshot = await resp.json();
-          const mc = snapshot.primary_benchmark.monte_carlo;
-          document.getElementById("kpi-cvar-red").textContent = `-${mc.cvar_reduction_pct.toFixed(1)}%`;
-          document.getElementById("kpi-cvar-note").textContent = `${mc.unhedged_cvar99_pct.toFixed(1)}% -> ${mc.collar_cvar99_pct.toFixed(1)}% CVaR(99%)`;
-          document.getElementById("kpi-liq").textContent = `${mc.unhedged_liquidation_prob_pct.toFixed(2)}% -> ${mc.collar_liquidation_prob_pct.toFixed(2)}%`;
-          renderDevnetProof();
-          renderCollarsTable();
-          await probeLiveRpcAndPerps();
         } catch (err) {
-          document.getElementById("feed-status").textContent = `Snapshot offline (${err && err.message ? err.message : "error"})`;
-          renderDevnetProof();
+          snapshot = OFFLINE_FALLBACK_SNAPSHOT;
+          document.getElementById("feed-status").textContent = "Embedded offline snapshot (file:// mode)";
         }
+        const mc = snapshot.primary_benchmark.monte_carlo;
+        document.getElementById("kpi-cvar-red").textContent = `-${mc.cvar_reduction_pct.toFixed(1)}%`;
+        document.getElementById("kpi-cvar-note").textContent = `${mc.unhedged_cvar99_pct.toFixed(1)}% -> ${mc.collar_cvar99_pct.toFixed(1)}% CVaR(99%)`;
+        document.getElementById("kpi-liq").textContent = `${mc.unhedged_liquidation_prob_pct.toFixed(2)}% -> ${mc.collar_liquidation_prob_pct.toFixed(2)}%`;
+        renderDevnetProof();
+        renderCollarsTable();
+        renderBasisStressTable();
+        await probeLiveRpcAndPerps();
       }
 
       ["s-lev", "s-prob", "s-shock", "s-jvar"].forEach((id) =>

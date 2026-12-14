@@ -5,6 +5,7 @@
 pub mod error;
 pub mod instruction;
 pub mod processor;
+pub mod pyth;
 pub mod risk;
 pub mod state;
 
@@ -30,7 +31,14 @@ mod tests {
     use super::error::TailCollarError;
     use super::instruction::TailCollarInstruction;
     use super::processor::process_instruction;
-    use super::risk::{check_guarded_rebalance, settle_epoch_collateral, validate_policy_params};
+    use super::pyth::{
+        parse_and_verify_pyth_data, verify_pyth_settlement_timestamp,
+        PRICE_UPDATE_V2_DISCRIMINATOR, PYTH_RECEIVER_PROGRAM_ID, SOL_USD_FEED_ID,
+    };
+    use super::risk::{
+        check_guarded_rebalance, check_oracle_freshness_with_skew, settle_epoch_collateral,
+        validate_policy_params,
+    };
     use super::state::{VaultPolicy, VAULT_DISCRIMINATOR};
     use borsh::BorshDeserialize;
     use solana_program::{account_info::AccountInfo, program_error::ProgramError, pubkey::Pubkey};
@@ -58,6 +66,8 @@ mod tests {
             paused: false,
             rebalance_count: 0,
             settled_epochs: 0,
+            pyth_feed_id: [0u8; 32],
+            max_pyth_conf_bps: 0,
             bump: 255,
         }
     }
@@ -231,6 +241,8 @@ mod tests {
             max_oracle_staleness_sec: 60,
             max_slippage_bps: 50,
             jump_shock_bps: 100, // attempting to weaken shock parameter mid-position!
+            pyth_feed_id: [0u8; 32],
+            max_pyth_conf_bps: 0,
         })
         .unwrap();
         {
@@ -280,5 +292,192 @@ mod tests {
             validate_policy_params(30_000, 6_000, 1_000, 60, 50, 1_800),
             Err(TailCollarError::InvalidPolicyParams)
         );
+    }
+
+    fn build_pyth_v2_bytes(
+        ver_level: u8,
+        feed_id: [u8; 32],
+        price: i64,
+        conf: u64,
+        expo: i32,
+        publish_time: i64,
+        posted_slot: u64,
+    ) -> Vec<u8> {
+        let mut buf = vec![0u8; 134];
+        buf[0..8].copy_from_slice(&PRICE_UPDATE_V2_DISCRIMINATOR);
+        buf[40] = ver_level;
+        buf[41..73].copy_from_slice(&feed_id);
+        buf[73..81].copy_from_slice(&price.to_le_bytes());
+        buf[81..89].copy_from_slice(&conf.to_le_bytes());
+        buf[89..93].copy_from_slice(&expo.to_le_bytes());
+        buf[93..101].copy_from_slice(&publish_time.to_le_bytes());
+        buf[125..133].copy_from_slice(&posted_slot.to_le_bytes());
+        buf
+    }
+
+    #[test]
+    fn test_pyth_price_update_v2_parser_and_attack_rejections() {
+        // Exact real Solana Devnet SOL/USD quote format: $57.952603 (expo = -8, conf = $0.014688)
+        let valid_bytes = build_pyth_v2_bytes(
+            1,
+            SOL_USD_FEED_ID,
+            5_795_260_300,
+            1_468_798,
+            -8,
+            1_797_224_181,
+            532_835_000,
+        );
+        let q = parse_and_verify_pyth_data(
+            &PYTH_RECEIVER_PROGRAM_ID,
+            &valid_bytes,
+            &SOL_USD_FEED_ID,
+            100,
+        )
+        .expect("valid Pyth PriceUpdateV2 must decode cleanly");
+        assert_eq!(q.spot_price_e6, 57_952_603);
+        assert_eq!(q.publish_time, 1_797_224_181);
+        assert_eq!(q.conf_bps, 3); // ceil(0.0253% -> 3 bps)
+        assert_eq!(q.posted_slot, 532_835_000);
+
+        // Positive scaling path (expo = -4 -> scale_exp = +2)
+        let expo_neg4 = build_pyth_v2_bytes(1, SOL_USD_FEED_ID, 579_526, 100, -4, 1_797_224_181, 1);
+        let q2 = parse_and_verify_pyth_data(&PYTH_RECEIVER_PROGRAM_ID, &expo_neg4, &SOL_USD_FEED_ID, 50).unwrap();
+        assert_eq!(q2.spot_price_e6, 57_952_600);
+
+        // Attack A: Forged account owner (not official Pyth Receiver) -> InvalidPythOracle (6019)
+        let rogue_owner = Pubkey::new_unique();
+        assert_eq!(
+            parse_and_verify_pyth_data(&rogue_owner, &valid_bytes, &SOL_USD_FEED_ID, 100),
+            Err(TailCollarError::InvalidPythOracle)
+        );
+
+        // Attack B: Partial guardian verification (ver_level = 0) -> InvalidPythOracle (6019)
+        let partial = build_pyth_v2_bytes(0, SOL_USD_FEED_ID, 5_795_260_300, 1_468_798, -8, 1_797_224_181, 1);
+        assert_eq!(
+            parse_and_verify_pyth_data(&PYTH_RECEIVER_PROGRAM_ID, &partial, &SOL_USD_FEED_ID, 100),
+            Err(TailCollarError::InvalidPythOracle)
+        );
+
+        // Attack C: Wrong feed_id substitution (e.g. ETH feed into SOL vault) -> OracleFeedMismatch (6020)
+        let wrong_feed = [0xAA; 32];
+        assert_eq!(
+            parse_and_verify_pyth_data(&PYTH_RECEIVER_PROGRAM_ID, &valid_bytes, &wrong_feed, 100),
+            Err(TailCollarError::OracleFeedMismatch)
+        );
+
+        // Attack D: Wide confidence interval (2.0% conf vs 1.0% cap) -> OracleConfidenceTooWide (6021)
+        let wide_conf = build_pyth_v2_bytes(1, SOL_USD_FEED_ID, 5_795_260_300, 116_000_000, -8, 1_797_224_181, 1);
+        assert_eq!(
+            parse_and_verify_pyth_data(&PYTH_RECEIVER_PROGRAM_ID, &wide_conf, &SOL_USD_FEED_ID, 100),
+            Err(TailCollarError::OracleConfidenceTooWide)
+        );
+
+        // Attack E: Disabled/excessive max_conf_bps (0 or > 500) -> OracleConfidenceTooWide (6021)
+        assert_eq!(
+            parse_and_verify_pyth_data(&PYTH_RECEIVER_PROGRAM_ID, &valid_bytes, &SOL_USD_FEED_ID, 0),
+            Err(TailCollarError::OracleConfidenceTooWide)
+        );
+        assert_eq!(
+            parse_and_verify_pyth_data(&PYTH_RECEIVER_PROGRAM_ID, &valid_bytes, &SOL_USD_FEED_ID, 600),
+            Err(TailCollarError::OracleConfidenceTooWide)
+        );
+    }
+
+    #[test]
+    fn test_processor_rejects_forged_pyth_account_before_clock() {
+        let program_id = Pubkey::new_unique();
+        let authority = Pubkey::new_unique();
+        let oracle = Pubkey::new_unique();
+        let pyth_key = Pubkey::new_unique();
+        let rogue_owner = Pubkey::new_unique();
+        let (pda, bump) = VaultPolicy::derive_pda(&program_id, &authority, 9);
+
+        let mut vault = sample_vault();
+        vault.authority = authority;
+        vault.keeper = authority;
+        vault.oracle_authority = oracle;
+        vault.vault_id = 9;
+        vault.pyth_feed_id = SOL_USD_FEED_ID;
+        vault.max_pyth_conf_bps = 100;
+        vault.bump = bump;
+
+        let mut data = borsh::to_vec(&vault).unwrap();
+        let mut pyth_bytes = build_pyth_v2_bytes(1, SOL_USD_FEED_ID, 5_795_260_300, 1_468_798, -8, 1_797_224_181, 1);
+        let mut wrong_feed_bytes = build_pyth_v2_bytes(1, [0xBB; 32], 47_000_00000000, 1_000_000, -8, 1_797_224_181, 1);
+        let mut l1 = 1_000_000u64;
+        let mut l2 = 1_000_000u64;
+        let mut l3 = 1_000_000u64;
+        let mut l4 = 1_000_000u64;
+        let mut e1 = [];
+        let mut e3 = [];
+        let sys_owner = Pubkey::default();
+
+        // 1. Legacy SettleEventEpoch & ExecuteGuardedRebalance MUST be blocked on Pyth-pinned vault!
+        let legacy_settle = borsh::to_vec(&TailCollarInstruction::SettleEventEpoch {
+            realized_spot_e6: 50_000_000,
+            event_occurred: true,
+        })
+        .unwrap();
+        {
+            let accounts = [
+                AccountInfo::new(&authority, true, false, &mut l1, &mut e1, &sys_owner, false, 0),
+                AccountInfo::new(&pda, false, true, &mut l2, &mut data, &program_id, false, 0),
+                AccountInfo::new(&oracle, true, false, &mut l3, &mut e3, &sys_owner, false, 0),
+            ];
+            let err = process_instruction(&program_id, &accounts, &legacy_settle).unwrap_err();
+            assert_eq!(err, ProgramError::from(TailCollarError::InvalidPythOracle));
+        }
+
+        // 2. Forged Pyth owner rejected on ExecutePythGuardedRebalance (6019)
+        let ix_data = borsh::to_vec(&TailCollarInstruction::ExecutePythGuardedRebalance {
+            target_perp_notional_e6: 200_000_000_000,
+            target_hedge_shares_e6: 26_000_000_000,
+            event_prob_bps: 1_800,
+            quoted_slippage_bps: 20,
+        })
+        .unwrap();
+        {
+            let accounts = [
+                AccountInfo::new(&authority, true, false, &mut l1, &mut e1, &sys_owner, false, 0),
+                AccountInfo::new(&pda, false, true, &mut l2, &mut data, &program_id, false, 0),
+                AccountInfo::new(&oracle, true, false, &mut l3, &mut e3, &sys_owner, false, 0),
+                AccountInfo::new(&pyth_key, false, false, &mut l4, &mut pyth_bytes, &rogue_owner, false, 0),
+            ];
+            let err = process_instruction(&program_id, &accounts, &ix_data).unwrap_err();
+            assert_eq!(err, ProgramError::from(TailCollarError::InvalidPythOracle));
+        }
+
+        // 3. Wrong feed_id substitution rejected on SettlePythEventEpoch (6020) — proves vault-pinned feed!
+        let settle_pyth_ix = borsh::to_vec(&TailCollarInstruction::SettlePythEventEpoch {
+            event_occurred: true,
+        })
+        .unwrap();
+        {
+            let accounts = [
+                AccountInfo::new(&authority, true, false, &mut l1, &mut e1, &sys_owner, false, 0),
+                AccountInfo::new(&pda, false, true, &mut l2, &mut data, &program_id, false, 0),
+                AccountInfo::new(&oracle, true, false, &mut l3, &mut e3, &sys_owner, false, 0),
+                AccountInfo::new(&pyth_key, false, false, &mut l4, &mut wrong_feed_bytes, &PYTH_RECEIVER_PROGRAM_ID, false, 0),
+            ];
+            let err = process_instruction(&program_id, &accounts, &settle_pyth_ix).unwrap_err();
+            assert_eq!(err, ProgramError::from(TailCollarError::OracleFeedMismatch));
+        }
+
+        // 4. Positive clock-skew tolerance (+10s accepted, +11s rejected) + pre-entry replay rejected!
+        assert!(check_oracle_freshness_with_skew(1_700_000_010, 1_700_000_000, 60, 10).is_ok());
+        assert_eq!(
+            check_oracle_freshness_with_skew(1_700_000_011, 1_700_000_000, 60, 10),
+            Err(TailCollarError::FutureOracleTimestamp)
+        );
+        // Pre-entry replay: publish_time <= last_rebalance_ts MUST fail with StaleOracleTimestamp (6009)
+        assert_eq!(
+            verify_pyth_settlement_timestamp(1_700_000_000, 1_700_000_000, 1_700_000_015, 60),
+            Err(TailCollarError::StaleOracleTimestamp)
+        );
+        assert_eq!(
+            verify_pyth_settlement_timestamp(1_699_999_990, 1_700_000_000, 1_700_000_015, 60),
+            Err(TailCollarError::StaleOracleTimestamp)
+        );
+        assert!(verify_pyth_settlement_timestamp(1_700_000_012, 1_700_000_000, 1_700_000_015, 60).is_ok());
     }
 }

@@ -28,10 +28,14 @@ pub enum TailCollarInstruction {
         max_oracle_staleness_sec: u32,
         max_slippage_bps: u16,
         jump_shock_bps: u16,
+        /// Optional pinned Pyth feed ID (all-zero = dual-signer mode; non-zero = strictly Pyth-pinned).
+        pyth_feed_id: [u8; 32],
+        /// Max Pyth conf width in bps (1..=500 when Pyth-pinned, 0 otherwise).
+        max_pyth_conf_bps: u16,
     },
 
     /// Update Risk Firewall policy parameters or rotate keeper/oracle (authority-only).
-    /// Mutating risk bounds or oracle_authority requires no active unsettled position.
+    /// Mutating risk bounds, oracle_authority, or pinned Pyth feed requires no active unsettled position.
     ///
     /// Accounts:
     /// 0. `[signer]` authority
@@ -45,6 +49,8 @@ pub enum TailCollarInstruction {
         max_oracle_staleness_sec: u32,
         max_slippage_bps: u16,
         jump_shock_bps: u16,
+        pyth_feed_id: [u8; 32],
+        max_pyth_conf_bps: u16,
     },
 
     /// Toggle emergency circuit breaker pause (authority-only).
@@ -80,6 +86,33 @@ pub enum TailCollarInstruction {
     /// 2. `[signer]` oracle_authority
     SettleEventEpoch {
         realized_spot_e6: u64,
+        event_occurred: bool,
+    },
+
+    /// Execute a Risk-Firewall-checked Event-Collar rebalance reading spot price & publish_time
+    /// trustlessly from the vault's PINNED on-chain Pyth Receiver `PriceUpdateV2` feed.
+    ///
+    /// Accounts:
+    /// 0. `[signer]` actor (authority or authorized keeper)
+    /// 1. `[writable]` vault_pda (must have non-zero pinned `pyth_feed_id`)
+    /// 2. `[signer]` oracle_authority (attests off-chain Polymarket probability & slippage)
+    /// 3. `[]` pyth_price_update (owned by Pyth Receiver `rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ`)
+    ExecutePythGuardedRebalance {
+        target_perp_notional_e6: i64,
+        target_hedge_shares_e6: u64,
+        event_prob_bps: u16,
+        quoted_slippage_bps: u16,
+    },
+
+    /// Settle an active event epoch using the vault's PINNED on-chain Pyth `PriceUpdateV2` spot feed.
+    /// Strictly requires `pyth.publish_time > vault.last_rebalance_ts` (blocks pre-entry oracle replay).
+    ///
+    /// Accounts:
+    /// 0. `[signer]` authority
+    /// 1. `[writable]` vault_pda (must have non-zero pinned `pyth_feed_id`)
+    /// 2. `[signer]` oracle_authority (attests binary catalyst outcome)
+    /// 3. `[]` pyth_price_update (owned by Pyth Receiver `rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ`)
+    SettlePythEventEpoch {
         event_occurred: bool,
     },
 }

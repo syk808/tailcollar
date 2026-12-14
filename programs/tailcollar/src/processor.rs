@@ -20,8 +20,26 @@ use solana_program::{
 
 use crate::error::TailCollarError;
 use crate::instruction::TailCollarInstruction;
-use crate::risk::{check_guarded_rebalance, settle_epoch_collateral, validate_policy_params};
+use crate::pyth::{
+    parse_and_verify_pyth_data, verify_pyth_settlement_timestamp, MAX_ALLOWED_CONF_BPS,
+    PYTH_MAX_FUTURE_SKEW_SEC,
+};
+use crate::risk::{
+    check_guarded_rebalance, check_guarded_rebalance_with_skew, settle_epoch_collateral,
+    validate_policy_params,
+};
 use crate::state::{VaultPolicy, VAULT_DISCRIMINATOR, VAULT_SEED};
+
+fn validate_pyth_pin_config(pyth_feed_id: &[u8; 32], max_pyth_conf_bps: u16) -> Result<(), TailCollarError> {
+    if *pyth_feed_id == [0u8; 32] {
+        if max_pyth_conf_bps != 0 {
+            return Err(TailCollarError::InvalidPolicyParams);
+        }
+    } else if max_pyth_conf_bps == 0 || max_pyth_conf_bps > MAX_ALLOWED_CONF_BPS {
+        return Err(TailCollarError::InvalidPolicyParams);
+    }
+    Ok(())
+}
 
 pub fn process_instruction(
     program_id: &Pubkey,
@@ -43,6 +61,8 @@ pub fn process_instruction(
             max_oracle_staleness_sec,
             max_slippage_bps,
             jump_shock_bps,
+            pyth_feed_id,
+            max_pyth_conf_bps,
         } => process_initialize_vault(
             program_id,
             accounts,
@@ -56,6 +76,8 @@ pub fn process_instruction(
             max_oracle_staleness_sec,
             max_slippage_bps,
             jump_shock_bps,
+            pyth_feed_id,
+            max_pyth_conf_bps,
         ),
         TailCollarInstruction::UpdatePolicy {
             keeper,
@@ -66,6 +88,8 @@ pub fn process_instruction(
             max_oracle_staleness_sec,
             max_slippage_bps,
             jump_shock_bps,
+            pyth_feed_id,
+            max_pyth_conf_bps,
         } => process_update_policy(
             program_id,
             accounts,
@@ -77,6 +101,8 @@ pub fn process_instruction(
             max_oracle_staleness_sec,
             max_slippage_bps,
             jump_shock_bps,
+            pyth_feed_id,
+            max_pyth_conf_bps,
         ),
         TailCollarInstruction::SetPaused { paused } => {
             process_set_paused(program_id, accounts, paused)
@@ -102,6 +128,22 @@ pub fn process_instruction(
             realized_spot_e6,
             event_occurred,
         } => process_settle_epoch(program_id, accounts, realized_spot_e6, event_occurred),
+        TailCollarInstruction::ExecutePythGuardedRebalance {
+            target_perp_notional_e6,
+            target_hedge_shares_e6,
+            event_prob_bps,
+            quoted_slippage_bps,
+        } => process_execute_pyth_rebalance(
+            program_id,
+            accounts,
+            target_perp_notional_e6,
+            target_hedge_shares_e6,
+            event_prob_bps,
+            quoted_slippage_bps,
+        ),
+        TailCollarInstruction::SettlePythEventEpoch { event_occurred } => {
+            process_settle_pyth_epoch(program_id, accounts, event_occurred)
+        }
     }
 }
 
@@ -143,6 +185,8 @@ fn process_initialize_vault(
     max_oracle_staleness_sec: u32,
     max_slippage_bps: u16,
     jump_shock_bps: u16,
+    pyth_feed_id: [u8; 32],
+    max_pyth_conf_bps: u16,
 ) -> ProgramResult {
     let acc_iter = &mut accounts.iter();
     let authority_ai = next_account_info(acc_iter)?;
@@ -169,6 +213,7 @@ fn process_initialize_vault(
         max_slippage_bps,
         jump_shock_bps,
     )?;
+    validate_pyth_pin_config(&pyth_feed_id, max_pyth_conf_bps)?;
 
     let (expected_pda, bump) = VaultPolicy::derive_pda(program_id, authority_ai.key, vault_id);
     if *vault_ai.key != expected_pda {
@@ -241,6 +286,8 @@ fn process_initialize_vault(
         paused: false,
         rebalance_count: 0,
         settled_epochs: 0,
+        pyth_feed_id,
+        max_pyth_conf_bps,
         bump,
     };
 
@@ -267,6 +314,8 @@ fn process_update_policy(
     max_oracle_staleness_sec: u32,
     max_slippage_bps: u16,
     jump_shock_bps: u16,
+    pyth_feed_id: [u8; 32],
+    max_pyth_conf_bps: u16,
 ) -> ProgramResult {
     let acc_iter = &mut accounts.iter();
     let authority_ai = next_account_info(acc_iter)?;
@@ -287,6 +336,7 @@ fn process_update_policy(
         max_slippage_bps,
         jump_shock_bps,
     )?;
+    validate_pyth_pin_config(&pyth_feed_id, max_pyth_conf_bps)?;
 
     let policy_changed = oracle_authority != vault.oracle_authority
         || max_leverage_bps != vault.max_leverage_bps
@@ -294,9 +344,11 @@ fn process_update_policy(
         || max_hedge_budget_bps != vault.max_hedge_budget_bps
         || max_oracle_staleness_sec != vault.max_oracle_staleness_sec
         || max_slippage_bps != vault.max_slippage_bps
-        || jump_shock_bps != vault.jump_shock_bps;
+        || jump_shock_bps != vault.jump_shock_bps
+        || pyth_feed_id != vault.pyth_feed_id
+        || max_pyth_conf_bps != vault.max_pyth_conf_bps;
 
-    // Allow rotating `keeper` anytime, but forbid changing risk bounds/oracle mid-position
+    // Allow rotating `keeper` anytime, but forbid changing risk bounds/oracle/Pyth pin mid-position
     if policy_changed && vault.has_open_position() {
         return Err(TailCollarError::EpochNotSettled.into());
     }
@@ -309,6 +361,8 @@ fn process_update_policy(
     vault.max_oracle_staleness_sec = max_oracle_staleness_sec;
     vault.max_slippage_bps = max_slippage_bps;
     vault.jump_shock_bps = jump_shock_bps;
+    vault.pyth_feed_id = pyth_feed_id;
+    vault.max_pyth_conf_bps = max_pyth_conf_bps;
 
     save_vault(vault_ai, &vault)?;
     msg!("TailCollar: policy updated vault_id={}", vault.vault_id);
@@ -351,6 +405,9 @@ fn process_execute_rebalance(
     let oracle_ai = next_account_info(acc_iter)?;
 
     let mut vault = load_verified_vault(program_id, vault_ai)?;
+    if vault.is_pyth_pinned() {
+        return Err(TailCollarError::InvalidPythOracle.into());
+    }
     if !actor_ai.is_signer
         || (*actor_ai.key != vault.authority && *actor_ai.key != vault.keeper)
     {
@@ -404,6 +461,9 @@ fn process_settle_epoch(
     let oracle_ai = next_account_info(acc_iter)?;
 
     let mut vault = load_verified_vault(program_id, vault_ai)?;
+    if vault.is_pyth_pinned() {
+        return Err(TailCollarError::InvalidPythOracle.into());
+    }
     if !authority_ai.is_signer || *authority_ai.key != vault.authority {
         return Err(TailCollarError::Unauthorized.into());
     }
@@ -423,6 +483,137 @@ fn process_settle_epoch(
     msg!(
         "TailCollar: settled epoch #{} event={} new_coll={}",
         vault.settled_epochs,
+        event_occurred,
+        new_collateral
+    );
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn process_execute_pyth_rebalance(
+    program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    target_perp_notional_e6: i64,
+    target_hedge_shares_e6: u64,
+    event_prob_bps: u16,
+    quoted_slippage_bps: u16,
+) -> ProgramResult {
+    let acc_iter = &mut accounts.iter();
+    let actor_ai = next_account_info(acc_iter)?;
+    let vault_ai = next_account_info(acc_iter)?;
+    let oracle_ai = next_account_info(acc_iter)?;
+    let pyth_ai = next_account_info(acc_iter)?;
+
+    let mut vault = load_verified_vault(program_id, vault_ai)?;
+    if !vault.is_pyth_pinned() {
+        return Err(TailCollarError::InvalidPythOracle.into());
+    }
+    if !actor_ai.is_signer
+        || (*actor_ai.key != vault.authority && *actor_ai.key != vault.keeper)
+    {
+        return Err(TailCollarError::Unauthorized.into());
+    }
+    if !oracle_ai.is_signer || *oracle_ai.key != vault.oracle_authority {
+        return Err(TailCollarError::Unauthorized.into());
+    }
+
+    let pyth_quote = {
+        let pyth_data = pyth_ai.try_borrow_data()?;
+        parse_and_verify_pyth_data(
+            pyth_ai.owner,
+            &pyth_data,
+            &vault.pyth_feed_id,
+            vault.max_pyth_conf_bps,
+        )?
+    };
+
+    let clock = Clock::get()?;
+    let check = check_guarded_rebalance_with_skew(
+        &vault,
+        target_perp_notional_e6,
+        target_hedge_shares_e6,
+        pyth_quote.spot_price_e6,
+        event_prob_bps,
+        pyth_quote.publish_time,
+        clock.unix_timestamp,
+        quoted_slippage_bps,
+        PYTH_MAX_FUTURE_SKEW_SEC,
+    )?;
+
+    vault.perp_notional_e6 = target_perp_notional_e6;
+    vault.event_hedge_shares_e6 = target_hedge_shares_e6;
+    vault.hedge_entry_prob_bps = event_prob_bps;
+    vault.last_spot_e6 = pyth_quote.spot_price_e6;
+    vault.last_event_prob_bps = event_prob_bps;
+    // Anchor entry watermark to max(clock, publish_time) so SettlePythEventEpoch strictly rejects pre-entry replay
+    vault.last_rebalance_ts = clock.unix_timestamp.max(pyth_quote.publish_time);
+    vault.rebalance_count = vault.rebalance_count.saturating_add(1);
+
+    save_vault(vault_ai, &vault)?;
+    msg!(
+        "TailCollar: Pyth guarded rebalance #{} OK | spot_e6={} conf_bps={} lev_bps={} net_jvar_bps={}",
+        vault.rebalance_count,
+        pyth_quote.spot_price_e6,
+        pyth_quote.conf_bps,
+        check.leverage_bps,
+        check.net_tail_loss_bps
+    );
+    Ok(())
+}
+
+fn process_settle_pyth_epoch(
+    program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    event_occurred: bool,
+) -> ProgramResult {
+    let acc_iter = &mut accounts.iter();
+    let authority_ai = next_account_info(acc_iter)?;
+    let vault_ai = next_account_info(acc_iter)?;
+    let oracle_ai = next_account_info(acc_iter)?;
+    let pyth_ai = next_account_info(acc_iter)?;
+
+    let mut vault = load_verified_vault(program_id, vault_ai)?;
+    if !vault.is_pyth_pinned() {
+        return Err(TailCollarError::InvalidPythOracle.into());
+    }
+    if !authority_ai.is_signer || *authority_ai.key != vault.authority {
+        return Err(TailCollarError::Unauthorized.into());
+    }
+    if !oracle_ai.is_signer || *oracle_ai.key != vault.oracle_authority {
+        return Err(TailCollarError::Unauthorized.into());
+    }
+
+    let pyth_quote = {
+        let pyth_data = pyth_ai.try_borrow_data()?;
+        parse_and_verify_pyth_data(
+            pyth_ai.owner,
+            &pyth_data,
+            &vault.pyth_feed_id,
+            vault.max_pyth_conf_bps,
+        )?
+    };
+
+    let clock = Clock::get()?;
+    verify_pyth_settlement_timestamp(
+        pyth_quote.publish_time,
+        vault.last_rebalance_ts,
+        clock.unix_timestamp,
+        vault.max_oracle_staleness_sec,
+    )?;
+
+    let new_collateral = settle_epoch_collateral(&vault, pyth_quote.spot_price_e6, event_occurred)?;
+    vault.collateral_usdc_e6 = new_collateral;
+    vault.perp_notional_e6 = 0;
+    vault.event_hedge_shares_e6 = 0;
+    vault.hedge_entry_prob_bps = 0;
+    vault.last_spot_e6 = pyth_quote.spot_price_e6;
+    vault.settled_epochs = vault.settled_epochs.saturating_add(1);
+
+    save_vault(vault_ai, &vault)?;
+    msg!(
+        "TailCollar: Pyth settled epoch #{} spot_e6={} event={} new_coll={}",
+        vault.settled_epochs,
+        pyth_quote.spot_price_e6,
         event_occurred,
         new_collateral
     );

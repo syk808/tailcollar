@@ -57,7 +57,42 @@ pub fn validate_policy_params(
 
 /// Evaluate all deterministic Risk Firewall invariants before opening an Event-Collar epoch.
 #[allow(clippy::too_many_arguments)]
-pub fn check_guarded_rebalance(
+pub fn check_oracle_freshness_with_skew(
+    oracle_publish_ts: i64,
+    current_unix_ts: i64,
+    max_staleness_sec: u32,
+    max_future_skew_sec: i64,
+) -> Result<(), TailCollarError> {
+    if oracle_publish_ts <= 0 || current_unix_ts <= 0 {
+        return Err(TailCollarError::StaleOracleTimestamp);
+    }
+    let max_allowed_ts = current_unix_ts
+        .checked_add(max_future_skew_sec.max(0))
+        .ok_or(TailCollarError::MathOverflow)?;
+    if oracle_publish_ts > max_allowed_ts {
+        return Err(TailCollarError::FutureOracleTimestamp);
+    }
+    if oracle_publish_ts < current_unix_ts {
+        let age = current_unix_ts
+            .checked_sub(oracle_publish_ts)
+            .ok_or(TailCollarError::MathOverflow)?;
+        if age > i64::from(max_staleness_sec) {
+            return Err(TailCollarError::StaleOracleTimestamp);
+        }
+    }
+    Ok(())
+}
+
+pub fn check_oracle_freshness(
+    oracle_publish_ts: i64,
+    current_unix_ts: i64,
+    max_staleness_sec: u32,
+) -> Result<(), TailCollarError> {
+    check_oracle_freshness_with_skew(oracle_publish_ts, current_unix_ts, max_staleness_sec, 0)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn check_guarded_rebalance_with_skew(
     vault: &VaultPolicy,
     target_perp_notional_e6: i64,
     target_hedge_shares_e6: u64,
@@ -66,6 +101,7 @@ pub fn check_guarded_rebalance(
     oracle_publish_ts: i64,
     current_unix_ts: i64,
     quoted_slippage_bps: u16,
+    max_future_skew_sec: i64,
 ) -> Result<GuardedRiskCheck, TailCollarError> {
     if vault.paused {
         return Err(TailCollarError::VaultPaused);
@@ -82,18 +118,12 @@ pub fn check_guarded_rebalance(
     if event_prob_bps == 0 || event_prob_bps >= 10_000 {
         return Err(TailCollarError::InvalidEventProbability);
     }
-    if oracle_publish_ts <= 0 || current_unix_ts <= 0 {
-        return Err(TailCollarError::StaleOracleTimestamp);
-    }
-    if oracle_publish_ts > current_unix_ts {
-        return Err(TailCollarError::FutureOracleTimestamp);
-    }
-    let age = current_unix_ts
-        .checked_sub(oracle_publish_ts)
-        .ok_or(TailCollarError::MathOverflow)?;
-    if age > i64::from(vault.max_oracle_staleness_sec) {
-        return Err(TailCollarError::StaleOracleTimestamp);
-    }
+    check_oracle_freshness_with_skew(
+        oracle_publish_ts,
+        current_unix_ts,
+        vault.max_oracle_staleness_sec,
+        max_future_skew_sec,
+    )?;
     if quoted_slippage_bps > vault.max_slippage_bps {
         return Err(TailCollarError::SlippageLimitExceeded);
     }
@@ -167,6 +197,30 @@ pub fn check_guarded_rebalance(
         net_tail_loss_e6: u64::try_from(net_tail_loss).map_err(|_| TailCollarError::MathOverflow)?,
         net_tail_loss_bps: u64::try_from(net_tail_loss_bps).map_err(|_| TailCollarError::MathOverflow)?,
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn check_guarded_rebalance(
+    vault: &VaultPolicy,
+    target_perp_notional_e6: i64,
+    target_hedge_shares_e6: u64,
+    spot_price_e6: u64,
+    event_prob_bps: u16,
+    oracle_publish_ts: i64,
+    current_unix_ts: i64,
+    quoted_slippage_bps: u16,
+) -> Result<GuardedRiskCheck, TailCollarError> {
+    check_guarded_rebalance_with_skew(
+        vault,
+        target_perp_notional_e6,
+        target_hedge_shares_e6,
+        spot_price_e6,
+        event_prob_bps,
+        oracle_publish_ts,
+        current_unix_ts,
+        quoted_slippage_bps,
+        0,
+    )
 }
 
 /// Settle an active epoch's realized perpetual PnL + binary prediction-market hedge payoff.

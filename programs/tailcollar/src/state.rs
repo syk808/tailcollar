@@ -4,7 +4,7 @@ use borsh::{BorshDeserialize, BorshSerialize};
 use solana_program::pubkey::Pubkey;
 
 pub const VAULT_SEED: &[u8] = b"tailcollar";
-pub const VAULT_DISCRIMINATOR: [u8; 8] = *b"TCLRVLT1";
+pub const VAULT_DISCRIMINATOR: [u8; 8] = *b"TCLRVLT2";
 
 /// Deterministic on-chain vault state holding risk-firewall bounds, dual-signer roles, & active collar legs.
 #[derive(BorshSerialize, BorshDeserialize, Clone, Debug, PartialEq, Eq)]
@@ -47,17 +47,47 @@ pub struct VaultPolicy {
     pub rebalance_count: u64,
     /// Total settled event epochs.
     pub settled_epochs: u64,
+    /// Pinned Pyth Receiver price feed ID (all-zero = dual-signer mode; non-zero = strictly Pyth-pinned).
+    pub pyth_feed_id: [u8; 32],
+    /// Pinned max Pyth confidence interval width in bps (1..=500 when Pyth-pinned, 0 otherwise).
+    pub max_pyth_conf_bps: u16,
     /// PDA canonical bump.
     pub bump: u8,
 }
 
 impl VaultPolicy {
-    /// Fixed serialized byte length for deterministic Solana rent allocation (190 bytes).
-    pub const LEN: usize =
-        8 + 32 + 32 + 32 + 8 + 8 + 8 + 8 + 2 + 4 + 2 + 2 + 4 + 2 + 2 + 8 + 2 + 8 + 1 + 8 + 8 + 1;
+    /// Fixed serialized byte length for deterministic Solana rent allocation (224 bytes).
+    pub const LEN: usize = 8
+        + 32
+        + 32
+        + 32
+        + 8
+        + 8
+        + 8
+        + 8
+        + 2
+        + 4
+        + 2
+        + 2
+        + 4
+        + 2
+        + 2
+        + 8
+        + 2
+        + 8
+        + 1
+        + 8
+        + 8
+        + 32
+        + 2
+        + 1;
 
     pub fn has_open_position(&self) -> bool {
         self.perp_notional_e6 != 0 || self.event_hedge_shares_e6 != 0
+    }
+
+    pub fn is_pyth_pinned(&self) -> bool {
+        self.pyth_feed_id != [0u8; 32]
     }
 
     pub fn derive_pda(program_id: &Pubkey, authority: &Pubkey, vault_id: u64) -> (Pubkey, u8) {

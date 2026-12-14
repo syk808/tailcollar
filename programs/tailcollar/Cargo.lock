@@ -1830,7 +1830,7 @@ dependencies = [
 
 [[package]]
 name = "tailcollar"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "borsh 1.9.0",
  "solana-program",

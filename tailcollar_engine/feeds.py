@@ -15,11 +15,13 @@ SOLANA_EXPLORER_BASE = "https://explorer.solana.com"
 POLYMARKET_GAMMA_URL = "https://gamma-api.polymarket.com/markets"
 HYPERLIQUID_INFO_URL = "https://api.hyperliquid.xyz/info"
 
-# Live Solana Devnet deployment proofs (verified on explorer.solana.com?cluster=devnet)
+# Live Solana Devnet v0.2 Pyth-pinned deployment proofs (verified on explorer.solana.com?cluster=devnet)
 TAILCOLLAR_PROGRAM_ID = "DKFRonJrb1JjcdHXCTjjVKtTjaryW1unZrn2ydS63MrL"
-TAILCOLLAR_DEMO_VAULT_PDA = "2kFuTjizPQYdgBTuNUs4SBSagXY23eVffmUG2NLMpCFg"
-TAILCOLLAR_DEPLOY_SIG = "VDxEetWYJ6YgRmGmr2M57MBbAncYeZHDWZcJ3qLGDtFX1uouHs5F6DPR1ehQ6frjbYEaztZ2dz8MgsngPijXHNH"
-TAILCOLLAR_REBALANCE_SIG = "47KwmByf7njdSoLjPPCUrNZzgJ4mHWYcaUW6HYiFmLqCkWdwUGuaZB5nznru9PHhARNEvXjYh8iJkFVvyQrUe2mT"
+TAILCOLLAR_DEMO_VAULT_PDA = "Ak6xirA4RhAFFfQvN694WVUh7ysyBgArUxxaEmmcs4zY"
+TAILCOLLAR_DEPLOY_SIG = "3LTSogCwT9WrwfZGKmjpUwHJPnBZAgjQwK3yKXjdk4EXEAqBUi9TAd735ZbjriUpbfUckgUQYWtf9cNesXwhaUru"
+TAILCOLLAR_REBALANCE_SIG = "7gHoUVhFvic2xoQn2vRXstMRefix18MzPiD7R476LRFiDipVikonCAw8gDVBF9sv4iVbijXH4HeQW34fC1tiJFT"
+TAILCOLLAR_SETTLE_SIG = "2kTcFRWfbbzVnuuYv6trYNyQcyaiZojh65P4Midn7E3TCgmGkPJsxjjxV2EetBPa74dBWs522GbwF8DRBei3Yh3P"
+TAILCOLLAR_PYTH_REBALANCE_SIG = "7gHoUVhFvic2xoQn2vRXstMRefix18MzPiD7R476LRFiDipVikonCAw8gDVBF9sv4iVbijXH4HeQW34fC1tiJFT"
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,8 @@ class SolanaDevnetStatus:
     demo_vault_pda: str
     deploy_sig: str
     rebalance_sig: str
+    settle_sig: str = ""
+    pyth_rebalance_sig: str = ""
 
 
 def probe_solana_devnet(
@@ -51,6 +55,8 @@ def probe_solana_devnet(
                 demo_vault_pda=TAILCOLLAR_DEMO_VAULT_PDA,
                 deploy_sig=TAILCOLLAR_DEPLOY_SIG,
                 rebalance_sig=TAILCOLLAR_REBALANCE_SIG,
+                settle_sig=TAILCOLLAR_SETTLE_SIG,
+                pyth_rebalance_sig=TAILCOLLAR_PYTH_REBALANCE_SIG,
             )
     except Exception:
         return SolanaDevnetStatus(
@@ -61,6 +67,8 @@ def probe_solana_devnet(
             demo_vault_pda=TAILCOLLAR_DEMO_VAULT_PDA,
             deploy_sig=TAILCOLLAR_DEPLOY_SIG,
             rebalance_sig=TAILCOLLAR_REBALANCE_SIG,
+            settle_sig=TAILCOLLAR_SETTLE_SIG,
+            pyth_rebalance_sig=TAILCOLLAR_PYTH_REBALANCE_SIG,
         )
 
 
@@ -129,13 +137,13 @@ _BULLISH_RE = re.compile(
 )
 
 
-def _classify_polarity(question: str) -> str:
-    """Classify catalyst risk polarity so perp direction ALWAYS hedges opposite to the binary leg."""
+def _classify_polarity(question: str) -> str | None:
+    """Classify catalyst risk polarity; return None for ambiguous questions instead of guessing."""
     if _BEARISH_RE.search(question):
         return "BEARISH_TAIL"
     if _BULLISH_RE.search(question):
         return "BULLISH_TAIL"
-    return "BEARISH_TAIL"
+    return None
 
 
 def _is_expired(
@@ -182,6 +190,9 @@ def fetch_live_catalyst_markets(limit: int = 8, timeout: float = 10.0) -> list[d
             continue
         if _is_expired(row, now_utc):
             continue
+        polarity = _classify_polarity(q)
+        if polarity is None:
+            continue
 
         raw_prices = row.get("outcomePrices")
         if isinstance(raw_prices, str):
@@ -206,7 +217,7 @@ def fetch_live_catalyst_markets(limit: int = 8, timeout: float = 10.0) -> list[d
                 "id": str(row.get("id") or row.get("slug") or len(catalysts)),
                 "slug": str(row.get("slug") or ""),
                 "question": q,
-                "polarity": _classify_polarity(q),
+                "polarity": polarity,
                 "end_date": str(row.get("endDate") or ""),
                 "yes_prob": round(yes_prob, 4),
                 "yes_prob_bps": int(round(yes_prob * 10_000)),
