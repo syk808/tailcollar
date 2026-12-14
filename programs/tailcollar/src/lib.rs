@@ -1,0 +1,284 @@
+//! TailCollar — Solana Guarded Prediction-Perp Structured Event-Collar Program.
+
+#![allow(unexpected_cfgs)]
+
+pub mod error;
+pub mod instruction;
+pub mod processor;
+pub mod risk;
+pub mod state;
+
+#[cfg(not(feature = "no-entrypoint"))]
+use solana_program::{
+    account_info::AccountInfo, entrypoint, entrypoint::ProgramResult, pubkey::Pubkey,
+};
+
+#[cfg(not(feature = "no-entrypoint"))]
+entrypoint!(process_entrypoint);
+
+#[cfg(not(feature = "no-entrypoint"))]
+pub fn process_entrypoint(
+    program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    instruction_data: &[u8],
+) -> ProgramResult {
+    processor::process_instruction(program_id, accounts, instruction_data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::error::TailCollarError;
+    use super::instruction::TailCollarInstruction;
+    use super::processor::process_instruction;
+    use super::risk::{check_guarded_rebalance, settle_epoch_collateral, validate_policy_params};
+    use super::state::{VaultPolicy, VAULT_DISCRIMINATOR};
+    use borsh::BorshDeserialize;
+    use solana_program::{account_info::AccountInfo, program_error::ProgramError, pubkey::Pubkey};
+
+    fn sample_vault() -> VaultPolicy {
+        VaultPolicy {
+            discriminator: VAULT_DISCRIMINATOR,
+            authority: Pubkey::new_unique(),
+            keeper: Pubkey::new_unique(),
+            oracle_authority: Pubkey::new_unique(),
+            vault_id: 1,
+            collateral_usdc_e6: 100_000_000_000, // 100,000 USDC
+            perp_notional_e6: 0,
+            event_hedge_shares_e6: 0,
+            hedge_entry_prob_bps: 0,
+            max_leverage_bps: 30_000,     // 3.00x max leverage
+            max_jump_var_bps: 1_500,      // 15.00% max tail loss (15,000 USDC)
+            max_hedge_budget_bps: 1_000,  // 10.00% max hedge budget (10,000 USDC)
+            max_oracle_staleness_sec: 60, // 60s oracle freshness
+            max_slippage_bps: 50,         // 0.50% max slippage
+            jump_shock_bps: 1_800,        // 18.00% adverse spot crash if catalyst hits
+            last_spot_e6: 0,
+            last_event_prob_bps: 0,
+            last_rebalance_ts: 0,
+            paused: false,
+            rebalance_count: 0,
+            settled_epochs: 0,
+            bump: 255,
+        }
+    }
+
+    #[test]
+    fn test_vault_serialized_length_matches_constant() {
+        let v = sample_vault();
+        let bytes = borsh::to_vec(&v).unwrap();
+        assert_eq!(bytes.len(), VaultPolicy::LEN);
+        let decoded = VaultPolicy::try_from_slice(&bytes).unwrap();
+        assert_eq!(decoded, v);
+    }
+
+    #[test]
+    fn test_valid_guarded_event_collar_passes_firewall() {
+        let v = sample_vault();
+        let res = check_guarded_rebalance(
+            &v,
+            200_000_000_000,
+            26_000_000_000,
+            60_000_000,
+            1_800,
+            1_700_000_000,
+            1_700_000_025,
+            25,
+        )
+        .expect("properly hedged collar must pass firewall");
+
+        assert_eq!(res.leverage_bps, 20_000);
+        assert_eq!(res.hedge_cost_e6, 4_680_000_000);
+        assert_eq!(res.perp_jump_loss_e6, 36_000_000_000);
+        assert_eq!(res.net_tail_loss_e6, 14_680_000_000);
+        assert_eq!(res.net_tail_loss_bps, 1_468);
+    }
+
+    #[test]
+    fn test_unsettled_epoch_blocks_second_rebalance_and_empty_settle_blocked() {
+        let mut v = sample_vault();
+        // Empty vault cannot settle
+        assert_eq!(
+            settle_epoch_collateral(&v, 60_000_000, false),
+            Err(TailCollarError::NoActivePosition)
+        );
+        // Active position blocks second rebalance until settled (prevents PnL/cost wipeout!)
+        v.perp_notional_e6 = 200_000_000_000;
+        assert_eq!(
+            check_guarded_rebalance(&v, 100_000_000_000, 10_000_000_000, 60_000_000, 1_800, 1_000, 1_010, 10),
+            Err(TailCollarError::EpochNotSettled)
+        );
+    }
+
+    #[test]
+    fn test_all_adversarial_firewall_rejections_and_negative_timestamps() {
+        let mut v = sample_vault();
+
+        // 0. Unhedged perp breaches Jump-VaR
+        assert_eq!(
+            check_guarded_rebalance(&v, 200_000_000_000, 0, 60_000_000, 1_800, 1_000, 1_010, 10),
+            Err(TailCollarError::JumpVarLimitExceeded)
+        );
+        // 1. Over-leverage (3.5x > 3.0x)
+        assert_eq!(
+            check_guarded_rebalance(&v, 350_000_000_000, 40_000_000_000, 60_000_000, 1_800, 1_000, 1_010, 10),
+            Err(TailCollarError::LeverageLimitExceeded)
+        );
+        // 2. Stale / zero / negative / i64::MIN oracle timestamps all return StaleOracleTimestamp
+        assert_eq!(
+            check_guarded_rebalance(&v, 100_000_000_000, 10_000_000_000, 60_000_000, 1_800, 1_000, 1_061, 10),
+            Err(TailCollarError::StaleOracleTimestamp)
+        );
+        assert_eq!(
+            check_guarded_rebalance(&v, 100_000_000_000, 10_000_000_000, 60_000_000, 1_800, -10, 20, 10),
+            Err(TailCollarError::StaleOracleTimestamp)
+        );
+        assert_eq!(
+            check_guarded_rebalance(&v, 100_000_000_000, 10_000_000_000, 60_000_000, 1_800, i64::MIN, 1_000, 10),
+            Err(TailCollarError::StaleOracleTimestamp)
+        );
+        // 3. Future-dated spoofed oracle timestamp
+        assert_eq!(
+            check_guarded_rebalance(&v, 100_000_000_000, 10_000_000_000, 60_000_000, 1_800, 1_050, 1_000, 10),
+            Err(TailCollarError::FutureOracleTimestamp)
+        );
+        // 4. Slippage spike (51 bps > 50 bps)
+        assert_eq!(
+            check_guarded_rebalance(&v, 100_000_000_000, 10_000_000_000, 60_000_000, 1_800, 1_000, 1_010, 51),
+            Err(TailCollarError::SlippageLimitExceeded)
+        );
+        // 5. Hedge budget exceeded (cost > 10,000 USDC)
+        assert_eq!(
+            check_guarded_rebalance(&v, 200_000_000_000, 70_000_000_000, 60_000_000, 2_000, 1_000, 1_010, 10),
+            Err(TailCollarError::HedgeBudgetExceeded)
+        );
+        // 6. Invalid probability (0 or 10000)
+        assert_eq!(
+            check_guarded_rebalance(&v, 50_000_000_000, 0, 60_000_000, 0, 1_000, 1_010, 10),
+            Err(TailCollarError::InvalidEventProbability)
+        );
+        assert_eq!(
+            check_guarded_rebalance(&v, 50_000_000_000, 0, 60_000_000, 10_000, 1_000, 1_010, 10),
+            Err(TailCollarError::InvalidEventProbability)
+        );
+        // 7. Emergency circuit breaker paused
+        v.paused = true;
+        assert_eq!(
+            check_guarded_rebalance(&v, 50_000_000_000, 0, 60_000_000, 1_800, 1_000, 1_010, 10),
+            Err(TailCollarError::VaultPaused)
+        );
+    }
+
+    #[test]
+    fn test_long_and_short_perp_epoch_settlement_tail_protection() {
+        // LONG 2.0x perp + 26k bearish tail shares @ 18%
+        let mut v_long = sample_vault();
+        v_long.perp_notional_e6 = 200_000_000_000;
+        v_long.event_hedge_shares_e6 = 26_000_000_000;
+        v_long.hedge_entry_prob_bps = 1_800;
+        v_long.last_spot_e6 = 100_000_000;
+
+        assert_eq!(settle_epoch_collateral(&v_long, 82_000_000, true).unwrap(), 85_320_000_000);
+        assert_eq!(settle_epoch_collateral(&v_long, 115_000_000, false).unwrap(), 125_320_000_000);
+        assert_eq!(settle_epoch_collateral(&v_long, 40_000_000, false).unwrap(), 0);
+
+        // SHORT 2.0x perp (-200k) + 26k bullish squeeze tail shares @ 18%
+        let mut v_short = sample_vault();
+        v_short.perp_notional_e6 = -200_000_000_000;
+        v_short.event_hedge_shares_e6 = 26_000_000_000;
+        v_short.hedge_entry_prob_bps = 1_800;
+        v_short.last_spot_e6 = 100_000_000;
+
+        // Squeeze crash against short (+18% rally to $118) while bullish catalyst fires:
+        // Perp PnL = -36,000 USDC; Hedge net = +21,320 USDC => Equity = 85,320 USDC!
+        assert_eq!(settle_epoch_collateral(&v_short, 118_000_000, true).unwrap(), 85_320_000_000);
+        // Favorable drop (-15% to $85) without catalyst: +30,000 - 4,680 = 125,320 USDC!
+        assert_eq!(settle_epoch_collateral(&v_short, 85_000_000, false).unwrap(), 125_320_000_000);
+    }
+
+    #[test]
+    fn test_processor_enforces_oracle_cosigner_and_policy_lock_mid_position() {
+        let program_id = Pubkey::new_unique();
+        let authority = Pubkey::new_unique();
+        let keeper = Pubkey::new_unique();
+        let oracle = Pubkey::new_unique();
+        let rogue = Pubkey::new_unique();
+        let (pda, bump) = VaultPolicy::derive_pda(&program_id, &authority, 7);
+
+        let mut vault = sample_vault();
+        vault.authority = authority;
+        vault.keeper = keeper;
+        vault.oracle_authority = oracle;
+        vault.vault_id = 7;
+        vault.bump = bump;
+        vault.perp_notional_e6 = 200_000_000_000; // active position!
+        vault.last_spot_e6 = 100_000_000;
+
+        let mut data = borsh::to_vec(&vault).unwrap();
+        let mut auth_lamports = 1_000_000u64;
+        let mut pda_lamports = 1_000_000u64;
+        let mut rogue_lamports = 1_000_000u64;
+        let mut empty1 = [];
+        let mut empty2 = [];
+        let sys_owner = solana_program::pubkey::Pubkey::default();
+
+        // 1. UpdatePolicy changing risk bounds mid-position MUST fail with EpochNotSettled
+        let bad_update = borsh::to_vec(&TailCollarInstruction::UpdatePolicy {
+            keeper,
+            oracle_authority: oracle,
+            max_leverage_bps: 30_000,
+            max_jump_var_bps: 1_500,
+            max_hedge_budget_bps: 1_000,
+            max_oracle_staleness_sec: 60,
+            max_slippage_bps: 50,
+            jump_shock_bps: 100, // attempting to weaken shock parameter mid-position!
+        })
+        .unwrap();
+        {
+            let accounts = [
+                AccountInfo::new(&authority, true, false, &mut auth_lamports, &mut empty1, &sys_owner, false, 0),
+                AccountInfo::new(&pda, false, true, &mut pda_lamports, &mut data, &program_id, false, 0),
+            ];
+            let err = process_instruction(&program_id, &accounts, &bad_update).unwrap_err();
+            assert_eq!(err, ProgramError::from(TailCollarError::EpochNotSettled));
+        }
+
+        // 2. SettleEventEpoch without authentic oracle_authority signer MUST fail with Unauthorized
+        let settle_ix = borsh::to_vec(&TailCollarInstruction::SettleEventEpoch {
+            realized_spot_e6: 90_000_000,
+            event_occurred: false,
+        })
+        .unwrap();
+        {
+            let accounts = [
+                AccountInfo::new(&authority, true, false, &mut auth_lamports, &mut empty1, &sys_owner, false, 0),
+                AccountInfo::new(&pda, false, true, &mut pda_lamports, &mut data, &program_id, false, 0),
+                AccountInfo::new(&rogue, true, false, &mut rogue_lamports, &mut empty2, &sys_owner, false, 0),
+            ];
+            let err = process_instruction(&program_id, &accounts, &settle_ix).unwrap_err();
+            assert_eq!(err, ProgramError::from(TailCollarError::Unauthorized));
+        }
+
+        // 3. SettleEventEpoch WITH authentic oracle_authority succeeds and clears position
+        let mut oracle_lamports = 1_000_000u64;
+        let mut empty3 = [];
+        {
+            let accounts = [
+                AccountInfo::new(&authority, true, false, &mut auth_lamports, &mut empty1, &sys_owner, false, 0),
+                AccountInfo::new(&pda, false, true, &mut pda_lamports, &mut data, &program_id, false, 0),
+                AccountInfo::new(&oracle, true, false, &mut oracle_lamports, &mut empty3, &sys_owner, false, 0),
+            ];
+            process_instruction(&program_id, &accounts, &settle_ix).expect("valid dual-signed settle must pass");
+        }
+        let updated = VaultPolicy::try_from_slice(&data).unwrap();
+        assert_eq!(updated.perp_notional_e6, 0);
+        assert_eq!(updated.collateral_usdc_e6, 80_000_000_000);
+        assert_eq!(updated.settled_epochs, 1);
+
+        // 4. Policy bounds validation sanity
+        assert!(validate_policy_params(30_000, 1_500, 1_000, 60, 50, 1_800).is_ok());
+        assert_eq!(
+            validate_policy_params(30_000, 6_000, 1_000, 60, 50, 1_800),
+            Err(TailCollarError::InvalidPolicyParams)
+        );
+    }
+}

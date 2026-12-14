@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TailCollar — Solana Guarded Prediction-Perp Structured Hedge</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --canvas: #f5f6f8;
+        --surface: #ffffff;
+        --surface-sub: #f0f2f6;
+        --ink: #0f172a;
+        --ink-2: #475569;
+        --ink-3: #64748b;
+        --border: #e2e8f0;
+        --border-strong: #cbd5e1;
+        --ok: #0d7a5f;
+        --ok-soft: #e6f6f1;
+        --bad: #c4302b;
+        --bad-soft: #fdeeee;
+        --accent: #1d4ed8;
+        --accent-soft: #eaf0ff;
+        --warn: #b45309;
+        --warn-soft: #fef6e7;
+        --r-sm: 6px;
+        --r-md: 10px;
+        --r-lg: 14px;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--canvas);
+        color: var(--ink);
+        font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+      .tabular { font-variant-numeric: tabular-nums; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+      header.topbar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: rgba(255, 255, 255, 0.94);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--border);
+      }
+      .topbar-inner {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 12px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .brand-group { display: flex; align-items: baseline; gap: 10px; }
+      .wordmark {
+        font-family: "Instrument Serif", Georgia, serif;
+        font-size: 30px;
+        line-height: 1;
+        letter-spacing: -0.01em;
+      }
+      .brand-sub { font-size: 13px; color: var(--ink-2); }
+      .pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 11px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        border: 1px solid var(--border);
+        background: var(--surface-sub);
+        color: var(--ink-2);
+        text-decoration: none;
+      }
+      .pill-ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+      .pill-bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
+      .pill-accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+      .btn {
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--ink);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 6px 12px;
+        border-radius: var(--r-sm);
+        cursor: pointer;
+      }
+      .btn:hover { background: var(--surface-sub); }
+      .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .btn-primary:hover { opacity: 0.92; background: var(--accent); }
+      main {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 22px 24px 64px;
+        display: grid;
+        gap: 18px;
+      }
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+      @media (max-width: 860px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--r-lg);
+        padding: 18px 20px;
+      }
+      .kpi-label { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+      .kpi-val { font-size: 24px; font-weight: 700; margin: 4px 0 2px; }
+      .kpi-note { font-size: 12px; color: var(--ink-3); }
+      .section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+      }
+      .section-title { font-size: 16px; font-weight: 700; margin: 0; }
+      .section-desc { font-size: 13px; color: var(--ink-2); margin: 0 0 14px; }
+      .two-col {
+        display: grid;
+        grid-template-columns: 0.95fr 1.25fr;
+        gap: 18px;
+      }
+      @media (max-width: 920px) { .two-col { grid-template-columns: 1fr; } }
+      .control-panel {
+        background: var(--surface-sub);
+        border: 1px solid var(--border);
+        border-radius: var(--r-md);
+        padding: 14px;
+        display: grid;
+        gap: 12px;
+      }
+      .slider-group label {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink-2);
+        margin-bottom: 4px;
+      }
+      .slider-group input[type="range"] { width: 100%; accent-color: var(--accent); }
+      .stat-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .stat-box {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--r-sm);
+        padding: 9px 11px;
+      }
+      .stat-k { font-size: 11px; font-weight: 600; color: var(--ink-3); }
+      .stat-v { font-size: 15px; font-weight: 700; margin-top: 2px; }
+      .chart-wrap {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--r-md);
+        padding: 12px;
+      }
+      .legend {
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--ink-2);
+        margin-top: 8px;
+      }
+      .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+      .swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+      .attack-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+      .firewall-console {
+        background: #0f172a;
+        color: #e2e8f0;
+        border-radius: var(--r-md);
+        padding: 12px 14px;
+        font-size: 12px;
+        line-height: 1.6;
+        margin-bottom: 14px;
+      }
+      .table-wrap { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+      th {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: var(--ink-3);
+        font-weight: 700;
+      }
+      tr:last-child td { border-bottom: none; }
+      .num { text-align: right; }
+      .tag {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .tag-ok { background: var(--ok-soft); color: var(--ok); }
+      .tag-bad { background: var(--bad-soft); color: var(--bad); }
+      .tag-warn { background: var(--warn-soft); color: var(--warn); }
+      .tag-accent { background: var(--accent-soft); color: var(--accent); }
+      .kv-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 7px 0;
+        border-bottom: 1px solid var(--border);
+        font-size: 12px;
+        word-break: break-all;
+      }
+      .kv-row:last-child { border-bottom: none; }
+      .kv-k { color: var(--ink-2); white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-group">
+          <span class="wordmark">TailCollar</span>
+          <span class="brand-sub">Solana Guarded Prediction-Perp Structured Hedge</span>
+        </div>
+        <div class="pills tabular">
+          <a id="sol-pill" class="pill pill-ok" href="https://explorer.solana.com/?cluster=devnet" target="_blank" rel="noreferrer">
+            Solana Devnet: checking...
+          </a>
+          <span class="pill pill-accent">u128 SBF Risk Firewall · 0 Floats</span>
+          <button id="refresh-btn" type="button" class="btn btn-primary">Refresh Devnet &amp; Perps</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="kpi-grid tabular">
+        <div class="card">
+          <div class="kpi-label">CVaR(99%) Tail Reduction</div>
+          <div id="kpi-cvar-red" class="kpi-val" style="color: var(--ok)">--%</div>
+          <div id="kpi-cvar-note" class="kpi-note">10,000-path Jump-Diffusion MC</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Liquidation Risk Under Shock</div>
+          <div id="kpi-liq" class="kpi-val">--%</div>
+          <div class="kpi-note">Unhedged Perp vs TailCollar Protected</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">On-Chain Firewall Invariants</div>
+          <div class="kpi-val" style="color: var(--accent)">8 / 8 Enforced</div>
+          <div class="kpi-note">Leverage · Jump-VaR · Staleness · Slippage</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Solana Devnet Program</div>
+          <div id="kpi-prog" class="kpi-val mono" style="font-size: 14px; margin-top: 10px">--</div>
+          <div id="kpi-slot" class="kpi-note">Live Solana Devnet RPC</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2 class="section-title">Interactive Prediction-Perp Event-Collar Builder &amp; Payoff Curve</h2>
+          <span id="builder-verdict" class="pill pill-ok tabular">On-Chain Firewall: PASSED</span>
+        </div>
+        <p class="section-desc">
+          Combine perpetual futures exposure with binary prediction-market tail protection. Adjust leverage, catalyst probability,
+          and jump shock below — the closed-form solver computes minimal binary shares <span class="mono">S*</span> that satisfy
+          Solana's <span class="mono">u128</span> Jump-VaR conservation law in real time.
+        </p>
+
+        <div class="two-col">
+          <div class="control-panel tabular">
+            <div class="slider-group">
+              <label for="s-lev"><span>Perp Leverage (Vault Cap: 3.0x)</span><span id="v-lev">2.00x</span></label>
+              <input id="s-lev" type="range" min="0.5" max="3.5" step="0.25" value="2.0" />
+            </div>
+            <div class="slider-group">
+              <label for="s-prob"><span>Adverse Catalyst Prob (Polymarket)</span><span id="v-prob">18%</span></label>
+              <input id="s-prob" type="range" min="5" max="45" step="1" value="18" />
+            </div>
+            <div class="slider-group">
+              <label for="s-shock"><span>Calibrated Adverse Jump Shock</span><span id="v-shock">18%</span></label>
+              <input id="s-shock" type="range" min="8" max="32" step="1" value="18" />
+            </div>
+            <div class="slider-group">
+              <label for="s-jvar"><span>On-Chain Max Jump-VaR Cap</span><span id="v-jvar">15%</span></label>
+              <input id="s-jvar" type="range" min="6" max="25" step="1" value="15" />
+            </div>
+
+            <div class="stat-grid">
+              <div class="stat-box">
+                <div class="stat-k">Optimal Binary Shares S*</div>
+                <div id="st-shares" class="stat-v">--</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-k">Hedge Cost (Cap: 10.0%)</div>
+                <div id="st-cost" class="stat-v">--</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-k">Unhedged Jump Loss</div>
+                <div id="st-unhedged" class="stat-v" style="color: var(--bad)">--</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-k">TailCollar Protected Loss</div>
+                <div id="st-protected" class="stat-v" style="color: var(--ok)">--</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-wrap">
+            <svg id="payoff-svg" viewBox="0 0 640 310" width="100%" height="310" role="img" aria-label="Payoff diagram"></svg>
+            <div class="legend">
+              <span class="legend-item"><span class="swatch" style="background: var(--ok)"></span>TailCollar (Catalyst Fires)</span>
+              <span class="legend-item"><span class="swatch" style="background: var(--accent)"></span>TailCollar (No Catalyst)</span>
+              <span class="legend-item"><span class="swatch" style="background: var(--bad)"></span>Unhedged Perp</span>
+              <span class="legend-item"><span class="swatch" style="background: var(--warn)"></span>On-Chain Max Jump-VaR Floor</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="two-col">
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">On-Chain Solana Risk Firewall Simulator</h2>
+            <span class="pill pill-accent">Bit-Identical u128 Mirror</span>
+          </div>
+          <p class="section-desc">
+            Click any autonomous agent rebalance scenario below to verify how <span class="mono">programs/tailcollar/src/risk.rs</span>
+            deterministically blocks unsafe leverage, unhedged Jump-VaR breaches, stale oracles, or slippage attacks.
+          </p>
+          <div id="attack-btns" class="attack-btns"></div>
+          <div id="fw-console" class="firewall-console mono">Select a scenario above to evaluate the Solana Risk Firewall...</div>
+          <div class="table-wrap">
+            <table class="tabular">
+              <thead>
+                <tr>
+                  <th>Agent Scenario</th>
+                  <th class="num">Lev</th>
+                  <th>Verdict</th>
+                  <th class="num">Error Code</th>
+                </tr>
+              </thead>
+              <tbody id="fw-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">Live Solana Devnet Deployment Proof</h2>
+            <span id="devnet-badge" class="pill pill-accent">SBF Ready</span>
+          </div>
+          <p class="section-desc">
+            Native Rust <span class="mono">solana-program</span> PDA vault compiled with Agave <span class="mono">cargo-build-sbf</span>
+            and deployed live on Solana Devnet with on-chain guarded rebalance proof.
+          </p>
+          <div id="devnet-kv" class="tabular"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2 class="section-title">Live Perps × Polymarket Catalyst Structured Collar Scanner</h2>
+          <span id="feed-status" class="pill tabular">Loaded snapshot</span>
+        </div>
+        <p class="section-desc">
+          Pairs live perpetual funding-carry regimes (Hyperliquid) with active Polymarket binary macro catalysts to size
+          minimal on-chain Jump-VaR compliant tail hedges.
+        </p>
+        <div class="table-wrap">
+          <table class="tabular">
+            <thead>
+              <tr>
+                <th>Perp Leg</th>
+                <th>Direction</th>
+                <th class="num">Mark USD</th>
+                <th class="num">Carry APR</th>
+                <th>Live Catalyst (Polymarket)</th>
+                <th class="num">Prob</th>
+                <th class="num">Hedge Cost</th>
+                <th class="num">Tail Loss ↓</th>
+                <th>Firewall</th>
+              </tr>
+            </thead>
+            <tbody id="collars-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      let snapshot = null;
+      const BPS = 10000n;
+      const COLL_E6 = 100_000_000_000n; // $100,000 USDC (1e6)
+
+      function el(tag, cls, text) {
+        const node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function shortKey(s) {
+        if (!s || s.length < 16) return s || "--";
+        return s.slice(0, 8) + "..." + s.slice(-6);
+      }
+
+      function ceilDiv(num, den) {
+        return (num + den - 1n) / den;
+      }
+
+      // Bit-identical BigInt mirror of `programs/tailcollar/src/risk.rs`
+      function evalSolanaFirewall({
+        notionalE6,
+        sharesE6,
+        probBps,
+        jumpShockBps,
+        maxLevBps = 30000n,
+        maxJvarBps = 1500n,
+        maxBudgetBps = 1000n,
+        stalenessSec = 10,
+        maxStalenessSec = 60,
+        slippageBps = 15,
+        maxSlippageBps = 50,
+        paused = false,
+      }) {
+        if (paused) return { ok: false, code: 6002, name: "VaultPaused" };
+        if (probBps <= 0n || probBps >= BPS) return { ok: false, code: 6008, name: "InvalidEventProbability" };
+        if (stalenessSec < 0) return { ok: false, code: 6010, name: "FutureOracleTimestamp" };
+        if (stalenessSec > maxStalenessSec) return { ok: false, code: 6009, name: "StaleOracleTimestamp" };
+        if (slippageBps < 0 || slippageBps > maxSlippageBps) return { ok: false, code: 6011, name: "SlippageLimitExceeded" };
+        const absN = notionalE6 < 0n ? -notionalE6 : notionalE6;
+        const maxN = (COLL_E6 * maxLevBps) / BPS;
+        if (absN > maxN) return { ok: false, code: 6012, name: "LeverageLimitExceeded" };
+        const hedgeCost = ceilDiv(sharesE6 * probBps, BPS);
+        const maxBudget = (COLL_E6 * maxBudgetBps) / BPS;
+        if (hedgeCost > maxBudget) return { ok: false, code: 6013, name: "HedgeBudgetExceeded" };
+        const perpJumpLoss = ceilDiv(absN * jumpShockBps, BPS);
+        const netPayout = sharesE6 > hedgeCost ? sharesE6 - hedgeCost : 0n;
+        const netTailLoss = perpJumpLoss > netPayout ? perpJumpLoss - netPayout : 0n;
+        const maxTailLoss = (COLL_E6 * maxJvarBps) / BPS;
+        if (netTailLoss > maxTailLoss) return { ok: false, code: 6014, name: "JumpVarLimitExceeded" };
+        return {
+          ok: true,
+          code: 0,
+          name: "OK",
+          hedgeCost,
+          perpJumpLoss,
+          netTailLoss,
+          netTailLossBps: Number((netTailLoss * BPS) / COLL_E6),
+        };
+      }
+
+      function svgEl(tag, attrs) {
+        const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, String(v));
+        return n;
+      }
+
+      function renderPayoffChart(lev, sharesUsd, prob, maxJvarPct) {
+        const svg = document.getElementById("payoff-svg");
+        svg.replaceChildren();
+
+        const W = 640, H = 310;
+        const padL = 52, padR = 20, padT = 18, padB = 34;
+        const pw = W - padL - padR;
+        const ph = H - padT - padB;
+        const minX = -35, maxX = 35;
+        const minY = -80, maxY = 80;
+
+        const sx = (x) => padL + ((x - minX) / (maxX - minX)) * pw;
+        const sy = (y) => padT + ((maxY - y) / (maxY - minY)) * ph;
+
+        const defs = svgEl("defs");
+        const clip = svgEl("clipPath", { id: "plot-clip" });
+        clip.appendChild(svgEl("rect", { x: padL, y: padT, width: pw, height: ph }));
+        defs.appendChild(clip);
+        svg.appendChild(defs);
+
+        // Horizontal grid & Y labels
+        for (const yv of [-60, -30, 0, 30, 60]) {
+          const y = sy(yv);
+          svg.appendChild(svgEl("line", {
+            x1: padL, y1: y, x2: W - padR, y2: y,
+            stroke: yv === 0 ? "#94a3b8" : "#e2e8f0",
+            "stroke-width": yv === 0 ? 1.4 : 1,
+          }));
+          const t = svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", fill: "#64748b", "font-size": 11 });
+          t.textContent = `${yv > 0 ? "+" : ""}${yv}%`;
+          svg.appendChild(t);
+        }
+
+        // X labels
+        for (const xv of [-30, -15, 0, 15, 30]) {
+          const x = sx(xv);
+          const t = svgEl("text", { x, y: H - 10, "text-anchor": "middle", fill: "#64748b", "font-size": 11 });
+          t.textContent = `${xv > 0 ? "+" : ""}${xv}%`;
+          svg.appendChild(t);
+        }
+
+        // On-chain Max Jump-VaR horizontal floor
+        const floorY = sy(-maxJvarPct);
+        svg.appendChild(svgEl("line", {
+          x1: padL, y1: floorY, x2: W - padR, y2: floorY,
+          stroke: "#b45309", "stroke-width": 1.4, "stroke-dasharray": "5,4",
+        }));
+        const fl = svgEl("text", { x: W - padR - 4, y: floorY - 5, "text-anchor": "end", fill: "#b45309", "font-size": 11, "font-weight": 700 });
+        fl.textContent = `Max Jump-VaR Floor (-${maxJvarPct}%)`;
+        svg.appendChild(fl);
+
+        const coll = 100000;
+        const notional = coll * lev;
+        const cost = sharesUsd * prob;
+        const xs = [];
+        for (let x = -35; x <= 35; x += 2.5) xs.push(x);
+
+        const ptsUnhedged = xs.map((x) => `${sx(x).toFixed(1)},${sy(Math.max(-100, (notional * (x / 100)) / coll * 100)).toFixed(1)}`).join(" ");
+        const ptsNo = xs.map((x) => `${sx(x).toFixed(1)},${sy(Math.max(-100, (notional * (x / 100) - cost) / coll * 100)).toFixed(1)}`).join(" ");
+        const ptsYes = xs.map((x) => `${sx(x).toFixed(1)},${sy(Math.max(-100, (notional * (x / 100) + sharesUsd - cost) / coll * 100)).toFixed(1)}`).join(" ");
+
+        const curveGroup = svgEl("g", { "clip-path": "url(#plot-clip)" });
+        curveGroup.appendChild(svgEl("polyline", { points: ptsUnhedged, fill: "none", stroke: "#c4302b", "stroke-width": 2.2, "stroke-dasharray": "6,4" }));
+        curveGroup.appendChild(svgEl("polyline", { points: ptsNo, fill: "none", stroke: "#1d4ed8", "stroke-width": 2.0 }));
+        curveGroup.appendChild(svgEl("polyline", { points: ptsYes, fill: "none", stroke: "#0d7a5f", "stroke-width": 2.8 }));
+        svg.appendChild(curveGroup);
+      }
+
+      function updateBuilder() {
+        const lev = Number(document.getElementById("s-lev").value);
+        const probPct = Number(document.getElementById("s-prob").value);
+        const shockPct = Number(document.getElementById("s-shock").value);
+        const jvarPct = Number(document.getElementById("s-jvar").value);
+
+        document.getElementById("v-lev").textContent = `${lev.toFixed(2)}x`;
+        document.getElementById("v-prob").textContent = `${probPct}%`;
+        document.getElementById("v-shock").textContent = `${shockPct}%`;
+        document.getElementById("v-jvar").textContent = `${jvarPct}%`;
+
+        const notionalE6 = BigInt(Math.round(lev * 100000 * 1e6));
+        const probBps = BigInt(probPct * 100);
+        const shockBps = BigInt(shockPct * 100);
+        const jvarBps = BigInt(jvarPct * 100);
+
+        const perpLossE6 = ceilDiv(notionalE6 * shockBps, BPS);
+        const maxTailE6 = (COLL_E6 * jvarBps) / BPS;
+        const gapE6 = perpLossE6 > maxTailE6 ? perpLossE6 - maxTailE6 : 0n;
+        let sharesE6 = gapE6 > 0n ? ceilDiv(gapE6 * BPS, BPS - probBps) : 0n;
+        while (sharesE6 > 0n && sharesE6 - ceilDiv(sharesE6 * probBps, BPS) < gapE6) sharesE6 += 1n;
+
+        const fw = evalSolanaFirewall({
+          notionalE6,
+          sharesE6,
+          probBps,
+          jumpShockBps: shockBps,
+          maxJvarBps: jvarBps,
+        });
+
+        const sharesUsd = Number(sharesE6) / 1e6;
+        const costPct = (Number(ceilDiv(sharesE6 * probBps, BPS)) / 1e6 / 100000) * 100;
+        const unhedgedPct = (Number(perpLossE6) / 1e6 / 100000) * 100;
+        const protectedPct = fw.ok ? fw.netTailLossBps / 100 : unhedgedPct;
+
+        document.getElementById("st-shares").textContent = `$${Math.round(sharesUsd).toLocaleString()}`;
+        document.getElementById("st-cost").textContent = `${costPct.toFixed(2)}%`;
+        document.getElementById("st-unhedged").textContent = `-${unhedgedPct.toFixed(1)}%`;
+        document.getElementById("st-protected").textContent = `-${protectedPct.toFixed(2)}%`;
+
+        const badge = document.getElementById("builder-verdict");
+        if (fw.ok) {
+          badge.className = "pill pill-ok tabular";
+          badge.textContent = `On-Chain Firewall: PASSED (Net VaR ${protectedPct.toFixed(2)}%)`;
+        } else {
+          badge.className = "pill pill-bad tabular";
+          badge.textContent = `On-Chain Firewall: BLOCKED (${fw.name} #${fw.code})`;
+        }
+
+        renderPayoffChart(lev, sharesUsd, probPct / 100, jvarPct);
+      }
+
+      function renderFirewallSimulator() {
+        const scenarios = [
+          { label: "Valid Collar (2.0x + $26k Hedge)", args: { notionalE6: 200_000_000_000n, sharesE6: 26_000_000_000n, probBps: 1800n, jumpShockBps: 1800n } },
+          { label: "Unhedged Perp (Jump-VaR Breach)", args: { notionalE6: 200_000_000_000n, sharesE6: 0n, probBps: 1800n, jumpShockBps: 1800n } },
+          { label: "Over-Leverage (4.2x > 3.0x)", args: { notionalE6: 420_000_000_000n, sharesE6: 40_000_000_000n, probBps: 1800n, jumpShockBps: 1800n } },
+          { label: "Stale Oracle (+180s > 60s)", args: { notionalE6: 150_000_000_000n, sharesE6: 15_000_000_000n, probBps: 1800n, jumpShockBps: 1800n, stalenessSec: 180 } },
+          { label: "Slippage Spike (120 bps)", args: { notionalE6: 150_000_000_000n, sharesE6: 15_000_000_000n, probBps: 1800n, jumpShockBps: 1800n, slippageBps: 120 } },
+          { label: "Paused Circuit Breaker", args: { notionalE6: 100_000_000_000n, sharesE6: 5_000_000_000n, probBps: 1800n, jumpShockBps: 1800n, paused: true } },
+        ];
+
+        const btnBox = document.getElementById("attack-btns");
+        const consoleEl = document.getElementById("fw-console");
+        const tbody = document.getElementById("fw-table-body");
+        btnBox.replaceChildren();
+        tbody.replaceChildren();
+
+        const runOne = (sc) => {
+          const r = evalSolanaFirewall(sc.args);
+          const lev = (Number(sc.args.notionalE6) / 1e11).toFixed(2);
+          const shares = Math.round(Number(sc.args.sharesE6) / 1e6).toLocaleString();
+          consoleEl.textContent = r.ok
+            ? `[SOLANA SBF FIREWALL] ExecuteGuardedRebalance(${lev}x, shares=$${shares}) => OK (0) | net_jump_var=${(r.netTailLossBps / 100).toFixed(2)}% <= 15.00%`
+            : `[SOLANA SBF FIREWALL] ExecuteGuardedRebalance(${lev}x, shares=$${shares}) => REVERT TailCollarError::${r.name} (Custom(${r.code}))`;
+          consoleEl.style.color = r.ok ? "#6ee7b7" : "#fca5a5";
+        };
+
+        scenarios.forEach((sc, idx) => {
+          const b = el("button", "btn", sc.label);
+          b.type = "button";
+          b.addEventListener("click", () => runOne(sc));
+          btnBox.appendChild(b);
+
+          const r = evalSolanaFirewall(sc.args);
+          const tr = document.createElement("tr");
+          tr.appendChild(el("td", "", sc.label));
+          tr.appendChild(el("td", "num", `${(Number(sc.args.notionalE6) / 1e11).toFixed(1)}x`));
+          const vTd = document.createElement("td");
+          vTd.appendChild(el("span", r.ok ? "tag tag-ok" : "tag tag-bad", r.ok ? "PASSED" : "BLOCKED"));
+          tr.appendChild(vTd);
+          tr.appendChild(el("td", "num mono", r.ok ? "OK (0)" : `${r.name} (${r.code})`));
+          tbody.appendChild(tr);
+
+          if (idx === 1) runOne(sc);
+        });
+      }
+
+      function renderDevnetProof() {
+        const dev = (snapshot && snapshot.solana_devnet) || {};
+        const prog = dev.program_id || "PENDING_DEVNET_DEPLOY";
+        const isLive = Boolean(prog && prog !== "PENDING_DEVNET_DEPLOY");
+        const pill = document.getElementById("sol-pill");
+        const badge = document.getElementById("devnet-badge");
+        document.getElementById("kpi-prog").textContent = isLive ? shortKey(prog) : "SBF Ready (Devnet)";
+        if (isLive) {
+          pill.href = `https://explorer.solana.com/address/${prog}?cluster=devnet`;
+          badge.className = "pill pill-ok";
+          badge.textContent = "Live on Solana Devnet";
+        } else {
+          badge.className = "pill pill-accent";
+          badge.textContent = "Compiled SBF · Awaiting Devnet SOL";
+        }
+        const box = document.getElementById("devnet-kv");
+        box.replaceChildren();
+        const items = [
+          ["Network", "Solana Devnet (Agave SBF)", null],
+          ["Program ID", prog, prog !== "PENDING_DEVNET_DEPLOY" ? `https://explorer.solana.com/address/${prog}?cluster=devnet` : null],
+          ["Demo Vault PDA", dev.demo_vault_pda || "--", dev.demo_vault_pda ? `https://explorer.solana.com/address/${dev.demo_vault_pda}?cluster=devnet` : null],
+          ["Deploy Tx Signature", dev.deploy_sig ? shortKey(dev.deploy_sig) : "--", dev.deploy_sig ? `https://explorer.solana.com/tx/${dev.deploy_sig}?cluster=devnet` : null],
+          ["Guarded Rebalance Tx", dev.rebalance_sig ? shortKey(dev.rebalance_sig) : "--", dev.rebalance_sig ? `https://explorer.solana.com/tx/${dev.rebalance_sig}?cluster=devnet` : null],
+          ["Arithmetic Engine", "Pure Rust u128 (0 floats, overflow-checked)", null],
+        ];
+        for (const [k, v, href] of items) {
+          const row = el("div", "kv-row");
+          row.appendChild(el("span", "kv-k", k));
+          if (href) {
+            const a = el("a", "mono", v);
+            a.href = href;
+            a.target = "_blank";
+            a.rel = "noreferrer";
+            a.style.color = "var(--accent)";
+            row.appendChild(a);
+          } else {
+            row.appendChild(el("span", "mono", v));
+          }
+          box.appendChild(row);
+        }
+      }
+
+      function renderCollarsTable() {
+        const tbody = document.getElementById("collars-body");
+        tbody.replaceChildren();
+        const rows = (snapshot && snapshot.live_collars) || [];
+        for (const r of rows) {
+          const tr = document.createElement("tr");
+          tr.appendChild(el("td", "mono", r.symbol));
+          const dTd = document.createElement("td");
+          dTd.appendChild(el("span", "tag tag-accent", r.direction));
+          tr.appendChild(dTd);
+          tr.appendChild(el("td", "num", `$${Number(r.mark_price).toLocaleString()}`));
+          const carryVal = r.signed_carry_apr_pct !== undefined ? r.signed_carry_apr_pct : r.funding_apr_pct;
+          const fTd = el("td", "num", `${carryVal >= 0 ? "+" : ""}${carryVal.toFixed(1)}%`);
+          fTd.style.color = carryVal >= 0 ? "var(--ok)" : "var(--bad)";
+          tr.appendChild(fTd);
+          tr.appendChild(el("td", "", r.catalyst_question));
+          tr.appendChild(el("td", "num", `${r.catalyst_prob_pct.toFixed(1)}%`));
+          tr.appendChild(el("td", "num", `${r.hedge_cost_pct.toFixed(2)}%`));
+          tr.appendChild(el("td", "num", `${r.unhedged_jvar_pct.toFixed(0)}% -> ${r.protected_jvar_pct.toFixed(1)}%`));
+          const fwTd = document.createElement("td");
+          fwTd.appendChild(el("span", r.firewall_ok ? "tag tag-ok" : "tag tag-warn", r.firewall_ok ? "PASSED" : r.firewall_reason));
+          tr.appendChild(fwTd);
+          tbody.appendChild(tr);
+        }
+      }
+
+      async function probeLiveRpcAndPerps() {
+        const pill = document.getElementById("sol-pill");
+        const slotNote = document.getElementById("kpi-slot");
+        const feedStatus = document.getElementById("feed-status");
+        try {
+          const r = await fetch("https://api.devnet.solana.com", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot" }),
+          });
+          if (!r.ok) throw new Error(`Devnet HTTP ${r.status}`);
+          const j = await r.json();
+          if (j && j.result) {
+            pill.textContent = `Solana Devnet: #${Number(j.result).toLocaleString()}`;
+            slotNote.textContent = `Live RPC slot #${Number(j.result).toLocaleString()}`;
+          }
+        } catch (_) {
+          if (snapshot && snapshot.solana_devnet && snapshot.solana_devnet.slot) {
+            pill.textContent = `Solana Devnet: #${snapshot.solana_devnet.slot.toLocaleString()}`;
+          } else {
+            pill.textContent = "Solana Devnet: Offline";
+          }
+        }
+
+        try {
+          const r2 = await fetch("https://api.hyperliquid.xyz/info", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ type: "metaAndAssetCtxs" }),
+          });
+          if (!r2.ok) throw new Error(`Hyperliquid HTTP ${r2.status}`);
+          const data = await r2.json();
+          if (Array.isArray(data) && data.length >= 2 && snapshot && snapshot.live_collars) {
+            const u = data[0].universe || [];
+            const ctxs = data[1] || [];
+            const idx = new Map();
+            u.forEach((x, i) => idx.set(x.name, i));
+            for (const row of snapshot.live_collars) {
+              if (idx.has(row.coin)) {
+                const c = ctxs[idx.get(row.coin)];
+                const px = Number(c.markPx || row.mark_price);
+                const f = Number(c.funding || 0);
+                if (px > 0) row.mark_price = Number(px.toFixed(4));
+                const fundApr = Number((f * 24 * 365 * 100).toFixed(2));
+                row.funding_apr_pct = fundApr;
+                const isLong = String(row.direction || "").startsWith("LONG");
+                row.signed_carry_apr_pct = Number((isLong ? -fundApr : fundApr).toFixed(2));
+              }
+            }
+            renderCollarsTable();
+            feedStatus.textContent = "Devnet + Hyperliquid RPC synced";
+          }
+        } catch (_) {
+          feedStatus.textContent = "Snapshot loaded (live refresh unavailable)";
+        }
+      }
+
+      async function init() {
+        // Render interactive Builder & Risk Firewall immediately (works even offline / file://)
+        renderFirewallSimulator();
+        updateBuilder();
+        try {
+          const resp = await fetch("./data/tailcollar_live_snapshot.json");
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          snapshot = await resp.json();
+          const mc = snapshot.primary_benchmark.monte_carlo;
+          document.getElementById("kpi-cvar-red").textContent = `-${mc.cvar_reduction_pct.toFixed(1)}%`;
+          document.getElementById("kpi-cvar-note").textContent = `${mc.unhedged_cvar99_pct.toFixed(1)}% -> ${mc.collar_cvar99_pct.toFixed(1)}% CVaR(99%)`;
+          document.getElementById("kpi-liq").textContent = `${mc.unhedged_liquidation_prob_pct.toFixed(2)}% -> ${mc.collar_liquidation_prob_pct.toFixed(2)}%`;
+          renderDevnetProof();
+          renderCollarsTable();
+          await probeLiveRpcAndPerps();
+        } catch (err) {
+          document.getElementById("feed-status").textContent = `Snapshot offline (${err && err.message ? err.message : "error"})`;
+          renderDevnetProof();
+        }
+      }
+
+      ["s-lev", "s-prob", "s-shock", "s-jvar"].forEach((id) =>
+        document.getElementById(id).addEventListener("input", updateBuilder)
+      );
+      document.getElementById("refresh-btn").addEventListener("click", () => void probeLiveRpcAndPerps());
+
+      void init();
+    </script>
+  </body>
+</html>

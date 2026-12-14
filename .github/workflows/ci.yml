@@ -1,0 +1,63 @@
+name: CI & Live Terminal
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-solana:
+    name: Solana Risk-Firewall Program (Rust Unit Tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: programs/tailcollar
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust u128 Risk Firewall & Settlement tests
+        run: cargo test -- --nocapture
+
+  python-engine:
+    name: Python Jump-VaR Engine & Parity Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install TailCollar engine & dev tools
+        run: pip install -e ".[dev]"
+      - name: Lint Python sources & tests (ruff)
+        run: ruff check tailcollar_engine tests
+      - name: Run parity, invariant & Jump-Diffusion MC tests
+        run: pytest -v
+      - name: Run deterministic benchmark CLI
+        run: tailcollar-sim
+
+  deploy-pages:
+    name: Deploy Live Quantitative Terminal (GitHub Pages)
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [rust-solana, python-engine]
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,248 @@
+"""End-to-end TailCollar benchmark, live Perp x Catalyst scanner, and Risk Firewall proof exporter."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from tailcollar_engine.feeds import (
+    fetch_live_catalyst_markets,
+    fetch_live_perp_markets,
+    probe_solana_devnet,
+)
+from tailcollar_engine.risk_firewall import (
+    VaultPolicySpec,
+    build_payoff_curve,
+    check_guarded_rebalance,
+    run_jump_diffusion_mc,
+    solve_optimal_collar,
+)
+
+
+def run_adversarial_firewall_matrix(vault: VaultPolicySpec, spot_e6: int) -> list[dict[str, Any]]:
+    """Run 6 deterministic adversarial & valid agent payloads against the exact Solana Risk Firewall."""
+    now = 1_797_200_000
+    cases = [
+        ("Valid Guarded Collar (2.0x + Hedge)", 200_000_000_000, 26_000_000_000, 1_800, now - 15, 20, False),
+        ("Attack 1: Unhedged Perp (Jump-VaR Breach)", 200_000_000_000, 0, 1_800, now - 10, 15, False),
+        ("Attack 2: Over-Leverage Agent (4.2x > 3.0x)", 420_000_000_000, 40_000_000_000, 1_800, now - 10, 15, False),
+        ("Attack 3: Stale Oracle Feed (+180s > 60s)", 150_000_000_000, 15_000_000_000, 1_800, now - 180, 15, False),
+        ("Attack 4: Execution Slippage Spike (120 bps)", 150_000_000_000, 15_000_000_000, 1_800, now - 10, 120, False),
+        ("Attack 5: Paused Circuit Breaker Override", 100_000_000_000, 5_000_000_000, 1_800, now - 5, 10, True),
+    ]
+    rows: list[dict[str, Any]] = []
+    for label, perp_n, shares, prob_bps, pub_ts, slip_bps, is_paused in cases:
+        v_case = VaultPolicySpec(
+            collateral_usdc_e6=vault.collateral_usdc_e6,
+            max_leverage_bps=vault.max_leverage_bps,
+            max_jump_var_bps=vault.max_jump_var_bps,
+            max_hedge_budget_bps=vault.max_hedge_budget_bps,
+            max_oracle_staleness_sec=vault.max_oracle_staleness_sec,
+            max_slippage_bps=vault.max_slippage_bps,
+            jump_shock_bps=vault.jump_shock_bps,
+            paused=is_paused,
+        )
+        res = check_guarded_rebalance(v_case, perp_n, shares, spot_e6, prob_bps, pub_ts, now, slip_bps)
+        rows.append(
+            {
+                "scenario": label,
+                "perp_leverage": round(abs(perp_n) / vault.collateral_usdc_e6, 2),
+                "hedge_shares_usd": round(shares / 1e6, 0),
+                "status": "PASSED" if res.ok else "BLOCKED",
+                "error_code": res.error_code,
+                "error_name": res.error_name,
+                "net_jump_var_pct": round(res.net_tail_loss_bps / 100.0, 2) if res.ok else None,
+            }
+        )
+    return rows
+
+
+def run_tailcollar_snapshot(
+    include_live_feeds: bool = True,
+    out_path: Path | None = None,
+) -> dict[str, Any]:
+    vault = VaultPolicySpec(
+        collateral_usdc_e6=100_000_000_000,  # $100,000 USDC reference vault
+        max_leverage_bps=30_000,  # 3.00x
+        max_jump_var_bps=1_500,  # 15.00% max tail loss
+        max_hedge_budget_bps=1_000,  # 10.00% max hedge budget
+        max_oracle_staleness_sec=60,
+        max_slippage_bps=50,
+        jump_shock_bps=1_800,  # 18.00% jump shock
+    )
+
+    perps: list[dict[str, Any]] = []
+    catalysts: list[dict[str, Any]] = []
+    devnet = probe_solana_devnet() if include_live_feeds else None
+
+    if include_live_feeds:
+        try:
+            perps = fetch_live_perp_markets()
+        except Exception:
+            perps = []
+        try:
+            catalysts = fetch_live_catalyst_markets(limit=6)
+        except Exception:
+            catalysts = []
+
+    if not perps:
+        perps = [
+            {"symbol": "SOL-PERP", "coin": "SOL", "mark_price": 58.0, "funding_hourly": 0.0000125, "funding_8h_bps": 1.0, "funding_apr_pct": 10.95, "volume_24h_usd": 420_000_000.0, "open_interest_usd": 180_000_000.0},
+            {"symbol": "BTC-PERP", "coin": "BTC", "mark_price": 68500.0, "funding_hourly": 0.000015, "funding_8h_bps": 1.2, "funding_apr_pct": 13.14, "volume_24h_usd": 1_850_000_000.0, "open_interest_usd": 920_000_000.0},
+            {"symbol": "ETH-PERP", "coin": "ETH", "mark_price": 2450.0, "funding_hourly": 0.000010, "funding_8h_bps": 0.8, "funding_apr_pct": 8.76, "volume_24h_usd": 910_000_000.0, "open_interest_usd": 480_000_000.0},
+        ]
+    if not catalysts:
+        catalysts = [
+            {"id": "sim-fomc", "slug": "fomc-rate-shock", "question": "Fed surprises with hawkish rate hold / hike at next FOMC?", "polarity": "BEARISH_TAIL", "yes_prob": 0.18, "yes_prob_bps": 1800, "volume_24h_usd": 1_450_000.0},
+            {"id": "sim-etf", "slug": "sol-etf-delay", "question": "Macro volatility catalyst triggers 18% crypto drawdown?", "polarity": "BEARISH_TAIL", "yes_prob": 0.22, "yes_prob_bps": 2200, "volume_24h_usd": 820_000.0},
+        ]
+
+    # Primary reference collar: 2.5x LONG SOL-PERP paired with a true BEARISH_TAIL catalyst
+    sol_perp = next((p for p in perps if p["coin"] == "SOL"), perps[0])
+    primary_cat = next((c for c in catalysts if c.get("polarity") == "BEARISH_TAIL"), catalysts[0])
+    spot_e6 = int(round(sol_perp["mark_price"] * 1_000_000))
+
+    plan = solve_optimal_collar(
+        vault=vault,
+        target_perp_notional_e6=250_000_000_000,  # 2.5x long SOL-PERP (within 3.0x cap)
+        spot_price_e6=spot_e6,
+        event_prob_bps=primary_cat["yes_prob_bps"],
+        funding_rate_hourly=sol_perp["funding_hourly"],
+    )
+
+    mc = run_jump_diffusion_mc(
+        collateral_usd=100_000.0,
+        perp_notional_usd=250_000.0,
+        hedge_shares_usd=plan.optimal_shares_e6 / 1e6,
+        event_prob=primary_cat["yes_prob"],
+        jump_shock_pct=vault.jump_shock_bps / 10_000.0,
+        annual_vol=0.65,
+        horizon_days=7.0,
+        n_paths=10_000,
+    )
+
+    payoff = build_payoff_curve(
+        collateral_usd=100_000.0,
+        perp_notional_usd=250_000.0,
+        hedge_shares_usd=plan.optimal_shares_e6 / 1e6,
+        event_prob=primary_cat["yes_prob"],
+    )
+
+    # Pair each live perp strictly OPPOSITE to the catalyst's directional polarity
+    # (BEARISH_TAIL protects LONG perp; BULLISH_TAIL protects SHORT perp — never double-down!)
+    live_collars: list[dict[str, Any]] = []
+    for i, perp in enumerate(perps):
+        cat = catalysts[i % len(catalysts)]
+        polarity = cat.get("polarity", "BEARISH_TAIL")
+        notional = 200_000_000_000 if polarity == "BEARISH_TAIL" else -200_000_000_000
+        # Signed carry APR earned by THIS perp direction (shorts receive +funding, longs receive -funding)
+        signed_carry_apr = round(-perp["funding_apr_pct"] if notional > 0 else perp["funding_apr_pct"], 2)
+        p_plan = solve_optimal_collar(
+            vault=vault,
+            target_perp_notional_e6=notional,
+            spot_price_e6=int(round(perp["mark_price"] * 1_000_000)),
+            event_prob_bps=cat["yes_prob_bps"],
+            funding_rate_hourly=perp["funding_hourly"],
+        )
+        live_collars.append(
+            {
+                "symbol": perp["symbol"],
+                "coin": perp["coin"],
+                "direction": "LONG + PUT-EVENT" if notional > 0 else "SHORT + CALL-EVENT",
+                "polarity": polarity,
+                "mark_price": perp["mark_price"],
+                "funding_apr_pct": perp["funding_apr_pct"],
+                "signed_carry_apr_pct": signed_carry_apr,
+                "catalyst_question": cat["question"],
+                "catalyst_prob_pct": round(cat["yes_prob"] * 100.0, 1),
+                "optimal_shares_usd": round(p_plan.optimal_shares_e6 / 1e6, 0),
+                "hedge_cost_pct": round(p_plan.hedge_cost_bps / 100.0, 2),
+                "unhedged_jvar_pct": round(p_plan.unhedged_jump_loss_bps / 100.0, 2),
+                "protected_jvar_pct": round(p_plan.protected_jump_loss_bps / 100.0, 2),
+                "carry_breakeven_days": p_plan.carry_breakeven_days,
+                "firewall_ok": p_plan.feasible,
+                "firewall_reason": p_plan.reason,
+            }
+        )
+
+    firewall_matrix = run_adversarial_firewall_matrix(vault, spot_e6)
+
+    snapshot: dict[str, Any] = {
+        "generated_at": int(time.time()),
+        "solana_devnet": {
+            "rpc_url": devnet.rpc_url if devnet else "https://api.devnet.solana.com",
+            "slot": devnet.slot if devnet else 0,
+            "reachable": devnet.reachable if devnet else False,
+            "program_id": devnet.program_id if devnet else "PENDING_DEVNET_DEPLOY",
+            "demo_vault_pda": devnet.demo_vault_pda if devnet else "",
+            "deploy_sig": devnet.deploy_sig if devnet else "",
+            "rebalance_sig": devnet.rebalance_sig if devnet else "",
+        },
+        "vault_policy": {
+            "collateral_usd": 100_000,
+            "max_leverage": 3.0,
+            "max_jump_var_pct": 15.0,
+            "max_hedge_budget_pct": 10.0,
+            "max_oracle_staleness_sec": 60,
+            "max_slippage_bps": 50,
+            "jump_shock_pct": 18.0,
+        },
+        "primary_benchmark": {
+            "symbol": sol_perp["symbol"],
+            "mark_price": sol_perp["mark_price"],
+            "catalyst_question": primary_cat["question"],
+            "catalyst_prob_pct": round(primary_cat["yes_prob"] * 100.0, 2),
+            "optimal_shares_usd": round(plan.optimal_shares_e6 / 1e6, 2),
+            "hedge_cost_usd": round(plan.hedge_cost_e6 / 1e6, 2),
+            "hedge_cost_pct": round(plan.hedge_cost_bps / 100.0, 2),
+            "unhedged_jump_var_pct": round(plan.unhedged_jump_loss_bps / 100.0, 2),
+            "protected_jump_var_pct": round(plan.protected_jump_loss_bps / 100.0, 2),
+            "firewall_status": plan.reason,
+            "monte_carlo": mc,
+            "payoff_curve": payoff,
+        },
+        "live_perps": perps,
+        "live_catalysts": catalysts,
+        "live_collars": live_collars,
+        "firewall_matrix": firewall_matrix,
+    }
+
+    if out_path:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+
+    return snapshot
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run TailCollar Jump-VaR & Solana Firewall benchmark")
+    parser.add_argument("--live", action="store_true", help="Fetch live Hyperliquid/Polymarket/Solana Devnet data")
+    parser.add_argument("--out", type=str, default="", help="Optional path to export JSON snapshot")
+    args = parser.parse_args()
+
+    snap = run_tailcollar_snapshot(
+        include_live_feeds=args.live,
+        out_path=Path(args.out) if args.out else None,
+    )
+    mc = snap["primary_benchmark"]["monte_carlo"]
+    print(f"\n=== TailCollar 10,000-Path Jump-Diffusion Monte Carlo ({mc['leverage']:.1f}x Perp + Event Collar) ===")
+    print(
+        f"Unhedged CVaR(99%): {mc['unhedged_cvar99_pct']:.2f}% -> TailCollar CVaR(99%): {mc['collar_cvar99_pct']:.2f}% "
+        f"(Reduction: {mc['cvar_reduction_pct']:.1f}%)"
+    )
+    print(
+        f"Liquidation Prob:   {mc['unhedged_liquidation_prob_pct']:.2f}% -> {mc['collar_liquidation_prob_pct']:.2f}%"
+    )
+    print("\n=== On-Chain Solana Risk Firewall Matrix ===")
+    for row in snap["firewall_matrix"]:
+        print(f"  [{row['status']:<7}] {row['scenario']:<46} -> {row['error_name']} ({row['error_code']})")
+    dev = snap["solana_devnet"]
+    if dev["slot"] > 0:
+        print(f"\nSolana Devnet slot: #{dev['slot']} | Program: {dev['program_id']}")
+
+
+if __name__ == "__main__":
+    main()

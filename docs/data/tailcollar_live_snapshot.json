@@ -1,0 +1,340 @@
+{
+  "generated_at": 1797214194,
+  "solana_devnet": {
+    "rpc_url": "https://api.devnet.solana.com",
+    "slot": 532827563,
+    "reachable": true,
+    "program_id": "PENDING_DEVNET_DEPLOY",
+    "demo_vault_pda": "",
+    "deploy_sig": "",
+    "rebalance_sig": ""
+  },
+  "vault_policy": {
+    "collateral_usd": 100000,
+    "max_leverage": 3.0,
+    "max_jump_var_pct": 15.0,
+    "max_hedge_budget_pct": 10.0,
+    "max_oracle_staleness_sec": 60,
+    "max_slippage_bps": 50,
+    "jump_shock_pct": 18.0
+  },
+  "primary_benchmark": {
+    "symbol": "SOL-PERP",
+    "mark_price": 56.993,
+    "catalyst_question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
+    "catalyst_prob_pct": 20.5,
+    "optimal_shares_usd": 37735.85,
+    "hedge_cost_usd": 7735.85,
+    "hedge_cost_pct": 7.74,
+    "unhedged_jump_var_pct": 45.0,
+    "protected_jump_var_pct": 15.0,
+    "firewall_status": "OK",
+    "monte_carlo": {
+      "paths": 10000,
+      "leverage": 2.5,
+      "unhedged_var99_pct": 79.91,
+      "collar_var99_pct": 57.63,
+      "unhedged_cvar99_pct": 86.82,
+      "collar_cvar99_pct": 64.52,
+      "cvar_reduction_pct": 25.7,
+      "unhedged_liquidation_prob_pct": 0.22,
+      "collar_liquidation_prob_pct": 0.01
+    },
+    "payoff_curve": [
+      {
+        "spot_shock_pct": -35.0,
+        "unhedged_pnl_pct": -87.5,
+        "collar_event_yes_pct": -57.5,
+        "collar_event_no_pct": -95.24
+      },
+      {
+        "spot_shock_pct": -30.0,
+        "unhedged_pnl_pct": -75.0,
+        "collar_event_yes_pct": -45.0,
+        "collar_event_no_pct": -82.74
+      },
+      {
+        "spot_shock_pct": -25.0,
+        "unhedged_pnl_pct": -62.5,
+        "collar_event_yes_pct": -32.5,
+        "collar_event_no_pct": -70.24
+      },
+      {
+        "spot_shock_pct": -20.0,
+        "unhedged_pnl_pct": -50.0,
+        "collar_event_yes_pct": -20.0,
+        "collar_event_no_pct": -57.74
+      },
+      {
+        "spot_shock_pct": -15.0,
+        "unhedged_pnl_pct": -37.5,
+        "collar_event_yes_pct": -7.5,
+        "collar_event_no_pct": -45.24
+      },
+      {
+        "spot_shock_pct": -10.0,
+        "unhedged_pnl_pct": -25.0,
+        "collar_event_yes_pct": 5.0,
+        "collar_event_no_pct": -32.74
+      },
+      {
+        "spot_shock_pct": -5.0,
+        "unhedged_pnl_pct": -12.5,
+        "collar_event_yes_pct": 17.5,
+        "collar_event_no_pct": -20.24
+      },
+      {
+        "spot_shock_pct": 0.0,
+        "unhedged_pnl_pct": 0.0,
+        "collar_event_yes_pct": 30.0,
+        "collar_event_no_pct": -7.74
+      },
+      {
+        "spot_shock_pct": 5.0,
+        "unhedged_pnl_pct": 12.5,
+        "collar_event_yes_pct": 42.5,
+        "collar_event_no_pct": 4.76
+      },
+      {
+        "spot_shock_pct": 10.0,
+        "unhedged_pnl_pct": 25.0,
+        "collar_event_yes_pct": 55.0,
+        "collar_event_no_pct": 17.26
+      },
+      {
+        "spot_shock_pct": 15.0,
+        "unhedged_pnl_pct": 37.5,
+        "collar_event_yes_pct": 67.5,
+        "collar_event_no_pct": 29.76
+      },
+      {
+        "spot_shock_pct": 20.0,
+        "unhedged_pnl_pct": 50.0,
+        "collar_event_yes_pct": 80.0,
+        "collar_event_no_pct": 42.26
+      },
+      {
+        "spot_shock_pct": 25.0,
+        "unhedged_pnl_pct": 62.5,
+        "collar_event_yes_pct": 92.5,
+        "collar_event_no_pct": 54.76
+      },
+      {
+        "spot_shock_pct": 30.0,
+        "unhedged_pnl_pct": 75.0,
+        "collar_event_yes_pct": 105.0,
+        "collar_event_no_pct": 67.26
+      },
+      {
+        "spot_shock_pct": 35.0,
+        "unhedged_pnl_pct": 87.5,
+        "collar_event_yes_pct": 117.5,
+        "collar_event_no_pct": 79.76
+      }
+    ]
+  },
+  "live_perps": [
+    {
+      "symbol": "SOL-PERP",
+      "coin": "SOL",
+      "mark_price": 56.993,
+      "funding_hourly": 3.1208e-06,
+      "funding_8h_bps": 0.25,
+      "funding_apr_pct": 2.73,
+      "volume_24h_usd": 86843818.74,
+      "open_interest_usd": 264651720.22
+    },
+    {
+      "symbol": "BTC-PERP",
+      "coin": "BTC",
+      "mark_price": 47223.0,
+      "funding_hourly": -1.71098e-05,
+      "funding_8h_bps": -1.369,
+      "funding_apr_pct": -14.99,
+      "volume_24h_usd": 2066256005.85,
+      "open_interest_usd": 2014420269.81
+    },
+    {
+      "symbol": "ETH-PERP",
+      "coin": "ETH",
+      "mark_price": 1460.8,
+      "funding_hourly": -7.4397e-06,
+      "funding_8h_bps": -0.595,
+      "funding_apr_pct": -6.52,
+      "volume_24h_usd": 508647242.95,
+      "open_interest_usd": 1122112063.29
+    },
+    {
+      "symbol": "HYPE-PERP",
+      "coin": "HYPE",
+      "mark_price": 60.3547,
+      "funding_hourly": 1.25e-05,
+      "funding_8h_bps": 1.0,
+      "funding_apr_pct": 10.95,
+      "volume_24h_usd": 172950199.17,
+      "open_interest_usd": 1114225323.82
+    }
+  ],
+  "live_catalysts": [
+    {
+      "id": "3215012",
+      "slug": "will-there-be-no-change-in-fed-interest-rates-after-the-january-2027-meeting-20260729233815505",
+      "question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
+      "polarity": "BEARISH_TAIL",
+      "end_date": "2027-01-28T04:59:00Z",
+      "yes_prob": 0.205,
+      "yes_prob_bps": 2050,
+      "volume_24h_usd": 104933.99
+    },
+    {
+      "id": "701503",
+      "slug": "will-bitcoin-dip-to-35000-by-december-31-2026-744-877-748-219-467-465-646-211-122-947-537-552-555-361-972-954-635-887-657-996-643",
+      "question": "Will Bitcoin dip to $35,000 by December 31, 2026?",
+      "polarity": "BEARISH_TAIL",
+      "end_date": "2027-01-01T05:00:00Z",
+      "yes_prob": 0.1045,
+      "yes_prob_bps": 1045,
+      "volume_24h_usd": 87537.64
+    },
+    {
+      "id": "1339768",
+      "slug": "will-bitcoin-dip-to-40000-by-december-31-2026-593-522-842-874-931-776-991-167-531-959",
+      "question": "Will Bitcoin dip to $40,000 by December 31, 2026?",
+      "polarity": "BEARISH_TAIL",
+      "end_date": "2027-01-01T05:00:00Z",
+      "yes_prob": 0.2695,
+      "yes_prob_bps": 2695,
+      "volume_24h_usd": 49449.65
+    }
+  ],
+  "live_collars": [
+    {
+      "symbol": "SOL-PERP",
+      "coin": "SOL",
+      "direction": "LONG + PUT-EVENT",
+      "polarity": "BEARISH_TAIL",
+      "mark_price": 56.993,
+      "funding_apr_pct": 2.73,
+      "signed_carry_apr_pct": -2.73,
+      "catalyst_question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
+      "catalyst_prob_pct": 20.5,
+      "optimal_shares_usd": 26415.0,
+      "hedge_cost_pct": 5.42,
+      "unhedged_jvar_pct": 36.0,
+      "protected_jvar_pct": 15.0,
+      "carry_breakeven_days": null,
+      "firewall_ok": true,
+      "firewall_reason": "OK"
+    },
+    {
+      "symbol": "BTC-PERP",
+      "coin": "BTC",
+      "direction": "LONG + PUT-EVENT",
+      "polarity": "BEARISH_TAIL",
+      "mark_price": 47223.0,
+      "funding_apr_pct": -14.99,
+      "signed_carry_apr_pct": 14.99,
+      "catalyst_question": "Will Bitcoin dip to $35,000 by December 31, 2026?",
+      "catalyst_prob_pct": 10.4,
+      "optimal_shares_usd": 23451.0,
+      "hedge_cost_pct": 2.45,
+      "unhedged_jvar_pct": 36.0,
+      "protected_jvar_pct": 15.0,
+      "carry_breakeven_days": 29.84,
+      "firewall_ok": true,
+      "firewall_reason": "OK"
+    },
+    {
+      "symbol": "ETH-PERP",
+      "coin": "ETH",
+      "direction": "LONG + PUT-EVENT",
+      "polarity": "BEARISH_TAIL",
+      "mark_price": 1460.8,
+      "funding_apr_pct": -6.52,
+      "signed_carry_apr_pct": 6.52,
+      "catalyst_question": "Will Bitcoin dip to $40,000 by December 31, 2026?",
+      "catalyst_prob_pct": 27.0,
+      "optimal_shares_usd": 28747.0,
+      "hedge_cost_pct": 7.75,
+      "unhedged_jvar_pct": 36.0,
+      "protected_jvar_pct": 15.0,
+      "carry_breakeven_days": 216.95,
+      "firewall_ok": true,
+      "firewall_reason": "OK"
+    },
+    {
+      "symbol": "HYPE-PERP",
+      "coin": "HYPE",
+      "direction": "LONG + PUT-EVENT",
+      "polarity": "BEARISH_TAIL",
+      "mark_price": 60.3547,
+      "funding_apr_pct": 10.95,
+      "signed_carry_apr_pct": -10.95,
+      "catalyst_question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
+      "catalyst_prob_pct": 20.5,
+      "optimal_shares_usd": 26415.0,
+      "hedge_cost_pct": 5.42,
+      "unhedged_jvar_pct": 36.0,
+      "protected_jvar_pct": 15.0,
+      "carry_breakeven_days": null,
+      "firewall_ok": true,
+      "firewall_reason": "OK"
+    }
+  ],
+  "firewall_matrix": [
+    {
+      "scenario": "Valid Guarded Collar (2.0x + Hedge)",
+      "perp_leverage": 2.0,
+      "hedge_shares_usd": 26000.0,
+      "status": "PASSED",
+      "error_code": 0,
+      "error_name": "OK",
+      "net_jump_var_pct": 14.68
+    },
+    {
+      "scenario": "Attack 1: Unhedged Perp (Jump-VaR Breach)",
+      "perp_leverage": 2.0,
+      "hedge_shares_usd": 0.0,
+      "status": "BLOCKED",
+      "error_code": 6014,
+      "error_name": "JumpVarLimitExceeded",
+      "net_jump_var_pct": null
+    },
+    {
+      "scenario": "Attack 2: Over-Leverage Agent (4.2x > 3.0x)",
+      "perp_leverage": 4.2,
+      "hedge_shares_usd": 40000.0,
+      "status": "BLOCKED",
+      "error_code": 6012,
+      "error_name": "LeverageLimitExceeded",
+      "net_jump_var_pct": null
+    },
+    {
+      "scenario": "Attack 3: Stale Oracle Feed (+180s > 60s)",
+      "perp_leverage": 1.5,
+      "hedge_shares_usd": 15000.0,
+      "status": "BLOCKED",
+      "error_code": 6009,
+      "error_name": "StaleOracleTimestamp",
+      "net_jump_var_pct": null
+    },
+    {
+      "scenario": "Attack 4: Execution Slippage Spike (120 bps)",
+      "perp_leverage": 1.5,
+      "hedge_shares_usd": 15000.0,
+      "status": "BLOCKED",
+      "error_code": 6011,
+      "error_name": "SlippageLimitExceeded",
+      "net_jump_var_pct": null
+    },
+    {
+      "scenario": "Attack 5: Paused Circuit Breaker Override",
+      "perp_leverage": 1.0,
+      "hedge_shares_usd": 5000.0,
+      "status": "BLOCKED",
+      "error_code": 6002,
+      "error_name": "VaultPaused",
+      "net_jump_var_pct": null
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+target/
+programs/tailcollar/target/
+.env
+.env.*
+*.json.key
+*-keypair.json
+.DS_Store
+Thumbs.db
