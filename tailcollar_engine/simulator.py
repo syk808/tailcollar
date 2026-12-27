@@ -15,6 +15,13 @@ from tailcollar_engine.feeds import (
     probe_solana_devnet,
 )
 from tailcollar_engine.keeper import fetch_live_pyth_devnet_quote
+from tailcollar_engine.portfolio import (
+    DRIFT_PROGRAM_ID,
+    BasketPolicySpec,
+    build_guarded_drift_order,
+    run_multi_catalyst_copula_mc,
+    solve_optimal_basket_collar,
+)
 from tailcollar_engine.risk_firewall import (
     VaultPolicySpec,
     build_payoff_curve,
@@ -184,6 +191,77 @@ def run_tailcollar_snapshot(
 
     firewall_matrix = run_adversarial_firewall_matrix(vault, spot_e6)
 
+    # v0.3.0 Multi-Catalyst Diversified Basket + Consistent Gaussian-Copula Calibration & Equal-Budget MC + Drift v2 CPI
+    copula_rho_jump = 0.78
+    copula_rho_inter = 0.45
+    bearish_cats = [c for c in catalysts if c.get("polarity") == "BEARISH_TAIL"]
+    basket_candidates: list[dict[str, Any]] = []
+    for c in bearish_cats[:3]:
+        basket_candidates.append({
+            "question": c["question"],
+            "source": "Polymarket Live",
+            "yes_prob": c["yes_prob"],
+            "yes_prob_bps": c["yes_prob_bps"],
+            "rho_to_jump": copula_rho_jump,
+        })
+    fallback_basket = [
+        {"question": "Fed hawkish rate hold / hike at next FOMC?", "source": "Stress Fallback", "yes_prob": 0.16, "yes_prob_bps": 1600, "rho_to_jump": copula_rho_jump},
+        {"question": "Crypto macro drawdown / BTC below stress level?", "source": "Stress Fallback", "yes_prob": 0.14, "yes_prob_bps": 1400, "rho_to_jump": copula_rho_jump},
+        {"question": "Global tariff / CPI surprise shock triggers risk-off?", "source": "Stress Fallback", "yes_prob": 0.12, "yes_prob_bps": 1200, "rho_to_jump": copula_rho_jump},
+    ]
+    while len(basket_candidates) < 3:
+        basket_candidates.append(fallback_basket[len(basket_candidates)])
+
+    basket_spec = BasketPolicySpec(
+        collateral_usdc_e6=100_000_000_000,
+        max_leverage_bps=30_000,
+        max_jump_var_bps=1_500,
+        max_hedge_budget_bps=1_000,
+        max_single_leg_bps=5_500,
+        max_oracle_staleness_sec=60,
+        max_slippage_bps=50,
+        jump_shock_bps=1_800,
+        drift_market_index=0,
+    )
+    basket_plan = solve_optimal_basket_collar(
+        basket=basket_spec,
+        target_perp_notional_e6=200_000_000_000,
+        spot_price_e6=spot_e6,
+        candidates=basket_candidates,
+        p_jump=0.18,
+    )
+    copula_legs = [(leg["shares_usd"], leg["prob_pct"] / 100.0) for leg in basket_plan["legs"]] or [
+        (20_000.0, 0.16),
+        (19_000.0, 0.14),
+        (17_000.0, 0.12),
+    ]
+    # Apples-to-apples EQUAL-BUDGET comparison: spend exact same upfront USD budget on 1 catalyst vs 3-leg basket!
+    basket_budget_usd = sum(s * p for s, p in copula_legs)
+    lead_prob = copula_legs[0][1]
+    equal_budget_single_shares = basket_budget_usd / max(lead_prob, 1e-4)
+    copula_mc = run_multi_catalyst_copula_mc(
+        collateral_usd=100_000.0,
+        perp_notional_usd=200_000.0,
+        single_leg_shares_usd=equal_budget_single_shares,
+        single_leg_prob=lead_prob,
+        basket_legs=copula_legs,
+        p_jump=0.18,
+        rho_jump_catalyst=copula_rho_jump,
+        rho_inter_catalyst=copula_rho_inter,
+        jump_shock_pct=0.18,
+        n_paths=10_000,
+    )
+    now_ts = int(time.time())
+    drift_order = build_guarded_drift_order(
+        target_perp_notional_e6=200_000_000_000,
+        spot_price_e6=spot_e6,
+        quoted_slippage_bps=20,
+        market_index=0,
+        user_order_id=1,
+        current_unix_ts=now_ts,
+        max_oracle_staleness_sec=60,
+    )
+
     snapshot: dict[str, Any] = {
         "generated_at": int(time.time()),
         "solana_devnet": {
@@ -196,6 +274,10 @@ def run_tailcollar_snapshot(
             "rebalance_sig": devnet.rebalance_sig if devnet else "",
             "pyth_rebalance_sig": devnet.pyth_rebalance_sig if devnet else "",
             "settle_sig": devnet.settle_sig if devnet else "",
+            "basket_pda": devnet.basket_pda if devnet else "",
+            "basket_init_sig": devnet.basket_init_sig if devnet else "",
+            "basket_rebalance_sig": devnet.basket_rebalance_sig if devnet else "",
+            "basket_settle_sig": devnet.basket_settle_sig if devnet else "",
         },
         "pyth_oracle": pyth_quote
         or {
@@ -233,6 +315,31 @@ def run_tailcollar_snapshot(
         "live_collars": live_collars,
         "basis_risk_stress": basis_risk_stress,
         "firewall_matrix": firewall_matrix,
+        "multi_catalyst_basket": {
+            "policy": {
+                "max_single_leg_pct": 55.0,
+                "max_legs": 3,
+                "drift_market_index": 0,
+                "drift_program_id": DRIFT_PROGRAM_ID,
+            },
+            "plan": {k: v for k, v in basket_plan.items() if k != "firewall"},
+            "copula_mc": copula_mc,
+            "drift_cpi_preview": {
+                "program_id": DRIFT_PROGRAM_ID,
+                "instruction": "place_perp_order",
+                "discriminator_hex": "45a15dca787e4cb9",
+                "market": "SOL-PERP (index 0)",
+                "direction": "LONG",
+                "order_type": "Limit + max_ts (bit_flags=0x00)",
+                "base_asset_amount": drift_order.base_asset_amount,
+                "base_asset_sol": round(drift_order.base_asset_amount / 1e9, 4),
+                "limit_price_usd": round(drift_order.price / 1e6, 4),
+                "slippage_cap_bps": 20,
+                "max_ts": drift_order.max_ts,
+                "ix_len": drift_order.ix_len,
+                "ix_data_hex": drift_order.ix_data_hex,
+            },
+        },
     }
 
     if out_path:

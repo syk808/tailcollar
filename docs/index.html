@@ -404,6 +404,63 @@
 
       <section class="card">
         <div class="section-head">
+          <h2 class="section-title">Multi-Catalyst Event-Collar Basket &amp; Drift Protocol v2 CPI Guard (v0.3.0)</h2>
+          <span id="basket-badge" class="pill pill-ok tabular">3-Leg Diversified · Drift v2 Ready</span>
+        </div>
+        <p class="section-desc">
+          Diversifies tail protection across up to 3 correlated prediction catalysts inside an on-chain
+          <span class="mono">BasketPolicy</span> PDA (<span class="mono">TCLRBKT3</span>) enforcing unconditional per-leg
+          concentration caps (&le;55% on both shares &amp; effective payout) and basis-adjusted Jump-VaR, then emits an exact
+          48-byte Anchor <span class="mono">place_perp_order</span> CPI payload for Drift Protocol v2
+          (<span class="mono">Limit + max_ts</span>, <span class="mono">bit_flags=0x00</span>).
+        </p>
+
+        <div class="two-col">
+          <div>
+            <div class="table-wrap" style="margin-bottom: 12px">
+              <table class="tabular">
+                <thead>
+                  <tr>
+                    <th>Equal-Budget Strategy (2.0x · ρ=0.78 · 10k MC)</th>
+                    <th class="num">All-Miss</th>
+                    <th class="num">CVaR(99%)</th>
+                    <th class="num">Liq. Prob</th>
+                  </tr>
+                </thead>
+                <tbody id="copula-body"></tbody>
+              </table>
+            </div>
+            <div class="table-wrap">
+              <table class="tabular">
+                <thead>
+                  <tr>
+                    <th>Basket Leg (≤55% Cap)</th>
+                    <th>Source</th>
+                    <th class="num">Shares</th>
+                    <th class="num">Prob</th>
+                    <th class="num">Cov. Wt</th>
+                  </tr>
+                </thead>
+                <tbody id="basket-legs-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="control-panel tabular" style="align-content: start">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <span style="font-size:13px; font-weight:700;">Canonical Drift v2 CPI Order Preview</span>
+              <span class="tag tag-accent mono">48B Anchor · 45a15dca</span>
+            </div>
+            <div id="drift-kv"></div>
+            <div class="firewall-console mono" id="drift-hex" style="margin: 4px 0 0; word-break: break-all; font-size: 11px;">
+              Loading Drift v2 place_perp_order Borsh payload...
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
           <h2 class="section-title">Basis-Risk &amp; Catalyst Correlation Stress Matrix (10,000-Path Correlated MC)</h2>
           <span class="pill pill-accent tabular">Imperfect Correlation ρ ∈ [0.35, 1.00]</span>
         </div>
@@ -687,13 +744,14 @@
           ? `SOL/USD $${Number(pyth.spot_price_usd).toFixed(2)} (±${pyth.conf_bps ?? 3} bps)`
           : "PriceUpdateV2 (SOL/USD)";
         const items = [
-          ["Network", "Solana Devnet (Agave SBF · Pyth V2)", null],
-          ["Program ID", prog, prog !== "PENDING_DEVNET_DEPLOY" ? `https://explorer.solana.com/address/${prog}?cluster=devnet` : null],
-          ["Demo Vault PDA", dev.demo_vault_pda || "--", dev.demo_vault_pda ? `https://explorer.solana.com/address/${dev.demo_vault_pda}?cluster=devnet` : null],
+          ["Network", "Solana Devnet (Agave SBF v0.3 · Pyth V2 + Drift)", null],
+          ["Program ID (v0.3.0)", prog, prog !== "PENDING_DEVNET_DEPLOY" ? `https://explorer.solana.com/address/${prog}?cluster=devnet` : null],
+          ["v0.3 Basket PDA (297B)", dev.basket_pda ? shortKey(dev.basket_pda) : "--", dev.basket_pda ? `https://explorer.solana.com/address/${dev.basket_pda}?cluster=devnet` : null],
+          ["v0.3 3-Leg Rebalance Tx", dev.basket_rebalance_sig ? shortKey(dev.basket_rebalance_sig) : "--", dev.basket_rebalance_sig ? `https://explorer.solana.com/tx/${dev.basket_rebalance_sig}?cluster=devnet` : null],
+          ["v0.3 Basket Settle Tx", dev.basket_settle_sig ? shortKey(dev.basket_settle_sig) : "--", dev.basket_settle_sig ? `https://explorer.solana.com/tx/${dev.basket_settle_sig}?cluster=devnet` : null],
           ["Pyth Receiver Feed", pythLabel, pyth.account ? `https://explorer.solana.com/address/${pyth.account}?cluster=devnet` : null],
-          ["Settle Epoch #1 Tx", dev.settle_sig ? shortKey(dev.settle_sig) : "--", dev.settle_sig ? `https://explorer.solana.com/tx/${dev.settle_sig}?cluster=devnet` : null],
-          ["Pyth Rebalance Tx", dev.pyth_rebalance_sig ? shortKey(dev.pyth_rebalance_sig) : (dev.rebalance_sig ? shortKey(dev.rebalance_sig) : "--"), (dev.pyth_rebalance_sig || dev.rebalance_sig) ? `https://explorer.solana.com/tx/${dev.pyth_rebalance_sig || dev.rebalance_sig}?cluster=devnet` : null],
-          ["Arithmetic Engine", "Pure Rust u128 + Pyth PriceUpdateV2 (0 floats)", null],
+          ["v0.2 Vault PDA (224B)", dev.demo_vault_pda ? shortKey(dev.demo_vault_pda) : "--", dev.demo_vault_pda ? `https://explorer.solana.com/address/${dev.demo_vault_pda}?cluster=devnet` : null],
+          ["Arithmetic Engine", "Pure Rust u128 + Pyth V2 + Drift CPI (0 floats)", null],
         ];
         for (const [k, v, href] of items) {
           const row = el("div", "kv-row");
@@ -736,6 +794,93 @@
           tr.appendChild(fwTd);
           tbody.appendChild(tr);
         }
+      }
+
+      function renderMultiCatalystBasket() {
+        const mb = (snapshot && snapshot.multi_catalyst_basket) || null;
+        if (!mb) return;
+        const copulaBody = document.getElementById("copula-body");
+        const legsBody = document.getElementById("basket-legs-body");
+        const driftKv = document.getElementById("drift-kv");
+        const driftHex = document.getElementById("drift-hex");
+        const badge = document.getElementById("basket-badge");
+        if (!copulaBody || !legsBody || !driftKv || !driftHex) return;
+
+        copulaBody.replaceChildren();
+        const cmc = mb.copula_mc || {};
+        const u = cmc.unhedged || {};
+        const s = cmc.single_catalyst_v02 || {};
+        const b = cmc.basket_v03 || {};
+        const compRows = [
+          ["Unhedged 2.0x Perp", "100.0%", u.cvar99_pct, u.liq_prob_pct, ""],
+          ["Single-Catalyst (Equal Budget)", `${Number(s.cond_basis_miss_pct || 0).toFixed(1)}%`, s.cvar99_pct, s.liq_prob_pct, "var(--warn)"],
+          ["Multi-Catalyst Basket (v0.3)", `${Number(b.cond_all_miss_pct || 0).toFixed(1)}% (-${Number(b.basis_miss_cut_vs_single_pct || 0).toFixed(0)}%)`, b.cvar99_pct, b.liq_prob_pct, "var(--ok)"],
+        ];
+        for (const [name, miss, cv99, liq, col] of compRows) {
+          const tr = document.createElement("tr");
+          tr.appendChild(el("td", "", name));
+          const mTd = el("td", "num mono", miss);
+          if (col) mTd.style.color = col;
+          tr.appendChild(mTd);
+          const cTd = el("td", "num", `${Number(cv99 || 0).toFixed(2)}%`);
+          if (col) cTd.style.color = col;
+          tr.appendChild(cTd);
+          tr.appendChild(el("td", "num", `${Number(liq || 0).toFixed(2)}%`));
+          copulaBody.appendChild(tr);
+        }
+
+        legsBody.replaceChildren();
+        const plan = mb.plan || {};
+        const legCount = (plan.legs || []).length;
+        if (badge) {
+          if (plan.feasible) {
+            badge.className = "pill pill-ok tabular";
+            badge.textContent = `${legCount}-Leg Basket · Max Leg ${Number(plan.max_leg_concentration_pct || 0).toFixed(1)}% ≤ 55% · Cost ${Number(plan.total_hedge_cost_pct || 0).toFixed(2)}%`;
+          } else {
+            badge.className = "pill pill-bad tabular";
+            badge.textContent = `Basket Blocked (${plan.reason || "Infeasible"})`;
+          }
+        }
+        for (const leg of plan.legs || []) {
+          const tr = document.createElement("tr");
+          tr.appendChild(el("td", "", leg.label));
+          const srcTd = document.createElement("td");
+          const isLive = String(leg.source || "").toLowerCase().includes("live");
+          srcTd.appendChild(el("span", isLive ? "tag tag-ok" : "tag tag-warn", leg.source || "Stress Fallback"));
+          tr.appendChild(srcTd);
+          tr.appendChild(el("td", "num mono", `$${Math.round(Number(leg.shares_usd)).toLocaleString()}`));
+          tr.appendChild(el("td", "num", `${Number(leg.prob_pct).toFixed(1)}%`));
+          tr.appendChild(el("td", "num", `${Number(leg.coverage_weight_pct).toFixed(1)}%`));
+          legsBody.appendChild(tr);
+        }
+
+        driftKv.replaceChildren();
+        const dr = mb.drift_cpi_preview || {};
+        const slipSign = String(dr.direction || "LONG") === "SHORT" ? "-" : "+";
+        const dItems = [
+          ["Drift v2 Program", shortKey(dr.program_id || ""), dr.program_id ? `https://explorer.solana.com/address/${dr.program_id}?cluster=devnet` : null],
+          ["Market & Side", `${dr.market || "SOL-PERP"} · ${dr.direction || "LONG"}`, null],
+          ["Order Type", dr.order_type || "Limit + max_ts (bit_flags=0x00)", null],
+          ["Base Amount (1e9)", `${Number(dr.base_asset_sol || 0).toLocaleString()} SOL (${dr.base_asset_amount || 0})`, null],
+          ["Slippage-Clamped Limit", `$${Number(dr.limit_price_usd || 0).toFixed(4)} (${slipSign}${dr.slippage_cap_bps || 20} bps)`, null],
+          ["Order Expiry (max_ts)", String(dr.max_ts || "--"), null],
+        ];
+        for (const [k, v, href] of dItems) {
+          const row = el("div", "kv-row");
+          row.appendChild(el("span", "kv-k", k));
+          if (href) {
+            const a = el("a", "mono", v);
+            a.href = href;
+            a.target = "_blank";
+            a.rel = "noreferrer";
+            a.style.color = "var(--accent)";
+            row.appendChild(a);
+          } else {
+            row.appendChild(el("span", "mono", v));
+          }
+          driftKv.appendChild(row);
+        }
+        driftHex.textContent = `[DRIFT V2 place_perp_order · ${dr.ix_len || 48}B] 0x${dr.ix_data_hex || ""}`;
       }
 
       function renderBasisStressTable() {
@@ -818,13 +963,17 @@
 
       const OFFLINE_FALLBACK_SNAPSHOT = {
         solana_devnet: {
-          slot: 532873596,
+          slot: 537485843,
           program_id: "DKFRonJrb1JjcdHXCTjjVKtTjaryW1unZrn2ydS63MrL",
           demo_vault_pda: "Ak6xirA4RhAFFfQvN694WVUh7ysyBgArUxxaEmmcs4zY",
-          deploy_sig: "3LTSogCwT9WrwfZGKmjpUwHJPnBZAgjQwK3yKXjdk4EXEAqBUi9TAd735ZbjriUpbfUckgUQYWtf9cNesXwhaUru",
+          deploy_sig: "31gy5t2XJdtAsf1eEUa7pRMzYSkJhvhoegKgj36NrcLQjR7iAHUs9k6csUADE5nb3K1JNL59JcTLhLGMU3ayXFKm",
           rebalance_sig: "7gHoUVhFvic2xoQn2vRXstMRefix18MzPiD7R476LRFiDipVikonCAw8gDVBF9sv4iVbijXH4HeQW34fC1tiJFT",
           settle_sig: "2kTcFRWfbbzVnuuYv6trYNyQcyaiZojh65P4Midn7E3TCgmGkPJsxjjxV2EetBPa74dBWs522GbwF8DRBei3Yh3P",
           pyth_rebalance_sig: "7gHoUVhFvic2xoQn2vRXstMRefix18MzPiD7R476LRFiDipVikonCAw8gDVBF9sv4iVbijXH4HeQW34fC1tiJFT",
+          basket_pda: "FoXUK8vknWfPd9a4nRqeR74KEKqgoFbd899szfPfLZNe",
+          basket_init_sig: "2BLhXFqYy3DzHCAicmgTsCFgUi6fszdELZjwkS9jZEap2hGskGZhS5dy6NbVmp6QUgQp6AwAdJLAB48ruLmCovBj",
+          basket_rebalance_sig: "2UwCuPqRPbFSZ1R4zJ4kJZ28AY7WmWDSYJB15aaNwCEvedHLcy5BRJKrfCbJ8Vi1tyeH4d4nFZs37e1zGhXGQkd6",
+          basket_settle_sig: "bYnZBtReAJFMTaEgcHC9s5xQVSCXf2GmjMHTXr8TLUokpU6r1uePnHdw38Ysz35fugQ7i1F6Uv2J851bsMcG7ou",
         },
         pyth_oracle: {
           account: "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
@@ -849,6 +998,36 @@
           { rho: 0.75, basis_miss_prob_pct: 4.19, unhedged_cvar99_pct: 87.39, collar_cvar99_pct: 79.4, cvar_reduction_pct: 9.1, collar_liq_prob_pct: 0.06 },
           { rho: 0.35, basis_miss_prob_pct: 10.89, unhedged_cvar99_pct: 87.39, collar_cvar99_pct: 88.74, cvar_reduction_pct: -1.5, collar_liq_prob_pct: 0.12 },
         ],
+        multi_catalyst_basket: {
+          plan: {
+            feasible: true,
+            total_hedge_cost_pct: 7.42,
+            max_leg_concentration_pct: 36.5,
+            legs: [
+              { label: "Fed no change after Jan 2027 meeting?", source: "Polymarket Live", shares_usd: 20500, prob_pct: 10.5, coverage_weight_pct: 47.2 },
+              { label: "Global tariff / CPI surprise shock?", source: "Stress Fallback", shares_usd: 18500, prob_pct: 12.0, coverage_weight_pct: 51.0 },
+              { label: "Crypto macro drawdown stress level?", source: "Stress Fallback", shares_usd: 17500, prob_pct: 14.0, coverage_weight_pct: 55.6 },
+            ],
+          },
+          copula_mc: {
+            unhedged: { var99_pct: 63.3, cvar99_pct: 70.1, liq_prob_pct: 0.02 },
+            single_catalyst_v02: { cond_basis_miss_pct: 52.8, var99_pct: 59.8, cvar99_pct: 67.2, liq_prob_pct: 0.02 },
+            basket_v03: { cond_all_miss_pct: 20.1, basis_miss_cut_vs_single_pct: 61.9, var99_pct: 50.4, cvar99_pct: 57.6, liq_prob_pct: 0.0 },
+          },
+          drift_cpi_preview: {
+            program_id: "dRiftyHA39MWEi3m9aunc5MzRF1JYuBsbn6VPcn33UH",
+            market: "SOL-PERP (index 0)",
+            direction: "LONG",
+            order_type: "Limit + max_ts (bit_flags=0x00)",
+            base_asset_amount: 3333055578701,
+            base_asset_sol: 3333.0556,
+            limit_price_usd: 60.125,
+            slippage_cap_bps: 20,
+            max_ts: 1798331231,
+            ix_len: 48,
+            ix_data_hex: "45a15dca787e4cb9010100014d02980908030000526f9503000000000000000000015f5b306b00000000000000000000",
+          },
+        },
       };
 
       async function init() {
@@ -869,6 +1048,7 @@
         document.getElementById("kpi-liq").textContent = `${mc.unhedged_liquidation_prob_pct.toFixed(2)}% -> ${mc.collar_liquidation_prob_pct.toFixed(2)}%`;
         renderDevnetProof();
         renderCollarsTable();
+        renderMultiCatalystBasket();
         renderBasisStressTable();
         await probeLiveRpcAndPerps();
       }

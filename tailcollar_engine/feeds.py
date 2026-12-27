@@ -15,13 +15,18 @@ SOLANA_EXPLORER_BASE = "https://explorer.solana.com"
 POLYMARKET_GAMMA_URL = "https://gamma-api.polymarket.com/markets"
 HYPERLIQUID_INFO_URL = "https://api.hyperliquid.xyz/info"
 
-# Live Solana Devnet v0.2 Pyth-pinned deployment proofs (verified on explorer.solana.com?cluster=devnet)
+# Live Solana Devnet v0.3.0 Pyth-pinned Multi-Catalyst Basket & v0.2.0 Vault proofs
+# Verified on https://explorer.solana.com/?cluster=devnet
 TAILCOLLAR_PROGRAM_ID = "DKFRonJrb1JjcdHXCTjjVKtTjaryW1unZrn2ydS63MrL"
 TAILCOLLAR_DEMO_VAULT_PDA = "Ak6xirA4RhAFFfQvN694WVUh7ysyBgArUxxaEmmcs4zY"
-TAILCOLLAR_DEPLOY_SIG = "3LTSogCwT9WrwfZGKmjpUwHJPnBZAgjQwK3yKXjdk4EXEAqBUi9TAd735ZbjriUpbfUckgUQYWtf9cNesXwhaUru"
+TAILCOLLAR_DEPLOY_SIG = "31gy5t2XJdtAsf1eEUa7pRMzYSkJhvhoegKgj36NrcLQjR7iAHUs9k6csUADE5nb3K1JNL59JcTLhLGMU3ayXFKm"
 TAILCOLLAR_REBALANCE_SIG = "7gHoUVhFvic2xoQn2vRXstMRefix18MzPiD7R476LRFiDipVikonCAw8gDVBF9sv4iVbijXH4HeQW34fC1tiJFT"
 TAILCOLLAR_SETTLE_SIG = "2kTcFRWfbbzVnuuYv6trYNyQcyaiZojh65P4Midn7E3TCgmGkPJsxjjxV2EetBPa74dBWs522GbwF8DRBei3Yh3P"
 TAILCOLLAR_PYTH_REBALANCE_SIG = "7gHoUVhFvic2xoQn2vRXstMRefix18MzPiD7R476LRFiDipVikonCAw8gDVBF9sv4iVbijXH4HeQW34fC1tiJFT"
+TAILCOLLAR_BASKET_PDA = "FoXUK8vknWfPd9a4nRqeR74KEKqgoFbd899szfPfLZNe"
+TAILCOLLAR_BASKET_INIT_SIG = "2BLhXFqYy3DzHCAicmgTsCFgUi6fszdELZjwkS9jZEap2hGskGZhS5dy6NbVmp6QUgQp6AwAdJLAB48ruLmCovBj"
+TAILCOLLAR_BASKET_REBALANCE_SIG = "2UwCuPqRPbFSZ1R4zJ4kJZ28AY7WmWDSYJB15aaNwCEvedHLcy5BRJKrfCbJ8Vi1tyeH4d4nFZs37e1zGhXGQkd6"
+TAILCOLLAR_BASKET_SETTLE_SIG = "bYnZBtReAJFMTaEgcHC9s5xQVSCXf2GmjMHTXr8TLUokpU6r1uePnHdw38Ysz35fugQ7i1F6Uv2J851bsMcG7ou"
 
 
 @dataclass(frozen=True)
@@ -35,6 +40,10 @@ class SolanaDevnetStatus:
     rebalance_sig: str
     settle_sig: str = ""
     pyth_rebalance_sig: str = ""
+    basket_pda: str = ""
+    basket_init_sig: str = ""
+    basket_rebalance_sig: str = ""
+    basket_settle_sig: str = ""
 
 
 def probe_solana_devnet(
@@ -57,6 +66,10 @@ def probe_solana_devnet(
                 rebalance_sig=TAILCOLLAR_REBALANCE_SIG,
                 settle_sig=TAILCOLLAR_SETTLE_SIG,
                 pyth_rebalance_sig=TAILCOLLAR_PYTH_REBALANCE_SIG,
+                basket_pda=TAILCOLLAR_BASKET_PDA,
+                basket_init_sig=TAILCOLLAR_BASKET_INIT_SIG,
+                basket_rebalance_sig=TAILCOLLAR_BASKET_REBALANCE_SIG,
+                basket_settle_sig=TAILCOLLAR_BASKET_SETTLE_SIG,
             )
     except Exception:
         return SolanaDevnetStatus(
@@ -69,6 +82,10 @@ def probe_solana_devnet(
             rebalance_sig=TAILCOLLAR_REBALANCE_SIG,
             settle_sig=TAILCOLLAR_SETTLE_SIG,
             pyth_rebalance_sig=TAILCOLLAR_PYTH_REBALANCE_SIG,
+            basket_pda=TAILCOLLAR_BASKET_PDA,
+            basket_init_sig=TAILCOLLAR_BASKET_INIT_SIG,
+            basket_rebalance_sig=TAILCOLLAR_BASKET_REBALANCE_SIG,
+            basket_settle_sig=TAILCOLLAR_BASKET_SETTLE_SIG,
         )
 
 

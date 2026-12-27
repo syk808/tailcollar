@@ -2,6 +2,8 @@
 
 #![allow(unexpected_cfgs)]
 
+pub mod basket;
+pub mod drift_cpi;
 pub mod error;
 pub mod instruction;
 pub mod processor;
@@ -479,5 +481,280 @@ mod tests {
             Err(TailCollarError::StaleOracleTimestamp)
         );
         assert!(verify_pyth_settlement_timestamp(1_700_000_012, 1_700_000_000, 1_700_000_015, 60).is_ok());
+    }
+
+    #[test]
+    fn test_v03_multi_catalyst_basket_firewall_concentration_and_settlement() {
+        use super::basket::{
+            check_guarded_basket_rebalance_with_skew, settle_basket_epoch_collateral,
+            validate_basket_policy_params, BasketPolicy, CatalystLeg, CatalystLegInput,
+            BASKET_DISCRIMINATOR, MAX_BASKET_LEGS,
+        };
+
+        let mut basket = BasketPolicy {
+            discriminator: BASKET_DISCRIMINATOR,
+            authority: Pubkey::new_unique(),
+            keeper: Pubkey::new_unique(),
+            oracle_authority: Pubkey::new_unique(),
+            basket_id: 1,
+            collateral_usdc_e6: 100_000_000_000, // $100k USDC
+            perp_notional_e6: 0,
+            active_leg_count: 0,
+            legs: [CatalystLeg::default(); MAX_BASKET_LEGS],
+            max_leverage_bps: 30_000,     // 3.00x
+            max_jump_var_bps: 1_500,      // 15.00% max tail loss
+            max_hedge_budget_bps: 1_000,  // 10.00% max hedge budget
+            max_single_leg_bps: 5_500,    // max 55% in any single catalyst leg
+            max_oracle_staleness_sec: 60,
+            max_slippage_bps: 50,
+            jump_shock_bps: 1_800,
+            drift_market_index: 0,
+            drift_user: Pubkey::default(),
+            last_spot_e6: 0,
+            last_rebalance_ts: 0,
+            paused: false,
+            rebalance_count: 0,
+            settled_epochs: 0,
+            pyth_feed_id: SOL_USD_FEED_ID,
+            max_pyth_conf_bps: 100,
+            bump: 254,
+        };
+
+        // 0. Exact Borsh length matches BasketPolicy::LEN (297 bytes)
+        let bytes = borsh::to_vec(&basket).unwrap();
+        assert_eq!(bytes.len(), BasketPolicy::LEN);
+        assert_eq!(BasketPolicy::LEN, 297);
+        assert_eq!(BasketPolicy::try_from_slice(&bytes).unwrap(), basket);
+        assert!(validate_basket_policy_params(30_000, 1_500, 1_000, 5_500, 60, 50, 1_800).is_ok());
+        assert_eq!(
+            validate_basket_policy_params(30_000, 1_500, 1_000, 4_000, 60, 50, 1_800),
+            Err(TailCollarError::InvalidPolicyParams)
+        );
+
+        // 1. Valid 3-catalyst diversified basket covering 2.5x long ($250k => $45k jump loss)
+        //    Legs: $18k @ 18% (w=85%), $15k @ 14% (w=80%), $13k @ 12% (w=75%)
+        //    Eff gross = 15,300 + 12,000 + 9,750 = 37,050; max_eff_conc = ceil(15300/37050*10000) = 4130 <= 5500
+        let valid_legs = vec![
+            CatalystLegInput { shares_e6: 18_000_000_000, event_prob_bps: 1_800, coverage_weight_bps: 8_500 },
+            CatalystLegInput { shares_e6: 15_000_000_000, event_prob_bps: 1_400, coverage_weight_bps: 8_000 },
+            CatalystLegInput { shares_e6: 13_000_000_000, event_prob_bps: 1_200, coverage_weight_bps: 7_500 },
+        ];
+        let chk = check_guarded_basket_rebalance_with_skew(
+            &basket,
+            250_000_000_000,
+            &valid_legs,
+            58_000_000,
+            1_700_000_000,
+            1_700_000_010,
+            20,
+            10,
+        )
+        .expect("diversified 3-leg basket must pass firewall");
+        assert_eq!(chk.total_shares_e6, 46_000_000_000);
+        assert_eq!(chk.total_hedge_cost_e6, 6_900_000_000);
+        assert_eq!(chk.effective_gross_payout_e6, 37_050_000_000);
+        assert_eq!(chk.net_tail_loss_e6, 14_850_000_000);
+        assert_eq!(chk.net_tail_loss_bps, 1_485);
+        assert_eq!(chk.max_leg_concentration_bps, 4_130);
+
+        // 2. Attack A: 1-leg concentration bypass (100% > 55% cap) -> LegConcentrationExceeded (6022)
+        let one_leg = vec![
+            CatalystLegInput { shares_e6: 50_000_000_000, event_prob_bps: 1_400, coverage_weight_bps: 9_000 },
+        ];
+        assert_eq!(
+            check_guarded_basket_rebalance_with_skew(
+                &basket, 250_000_000_000, &one_leg, 58_000_000, 1_700_000_000, 1_700_000_010, 20, 10
+            ),
+            Err(TailCollarError::LegConcentrationExceeded)
+        );
+
+        // 3. Attack B: Dummy-leg dilution (negative/zero yield leg w <= p) -> InvalidBasketParams (6023)
+        let dummy_legs = vec![
+            CatalystLegInput { shares_e6: 42_000_000_000, event_prob_bps: 1_500, coverage_weight_bps: 9_000 },
+            CatalystLegInput { shares_e6: 35_000_000_000, event_prob_bps: 100, coverage_weight_bps: 100 },
+        ];
+        assert_eq!(
+            check_guarded_basket_rebalance_with_skew(
+                &basket, 250_000_000_000, &dummy_legs, 58_000_000, 1_700_000_000, 1_700_000_010, 20, 10
+            ),
+            Err(TailCollarError::InvalidBasketParams)
+        );
+
+        // 4. Attack C: Effective-payout concentration breach (raw shares <= 55%, but eff payout 75% > 55%) -> 6022
+        let eff_conc_legs = vec![
+            CatalystLegInput { shares_e6: 30_000_000_000, event_prob_bps: 1_500, coverage_weight_bps: 9_000 },
+            CatalystLegInput { shares_e6: 30_000_000_000, event_prob_bps: 1_500, coverage_weight_bps: 3_000 },
+        ];
+        assert_eq!(
+            check_guarded_basket_rebalance_with_skew(
+                &basket, 250_000_000_000, &eff_conc_legs, 58_000_000, 1_700_000_000, 1_700_000_010, 20, 10
+            ),
+            Err(TailCollarError::LegConcentrationExceeded)
+        );
+
+        // 5. Attack D: Low coverage weights (basis haircut forces Jump-VaR breach!) -> 6014
+        let weak_basis_legs = vec![
+            CatalystLegInput { shares_e6: 18_000_000_000, event_prob_bps: 1_800, coverage_weight_bps: 5_000 },
+            CatalystLegInput { shares_e6: 15_000_000_000, event_prob_bps: 1_400, coverage_weight_bps: 5_000 },
+            CatalystLegInput { shares_e6: 13_000_000_000, event_prob_bps: 1_200, coverage_weight_bps: 5_000 },
+        ];
+        assert_eq!(
+            check_guarded_basket_rebalance_with_skew(
+                &basket, 250_000_000_000, &weak_basis_legs, 58_000_000, 1_700_000_000, 1_700_000_010, 20, 10
+            ),
+            Err(TailCollarError::JumpVarLimitExceeded)
+        );
+
+        // 6. Attack E: Monotonic cross-epoch Pyth watermark prevents reopening with older quote -> 6009
+        basket.last_rebalance_ts = 1_700_000_005;
+        assert_eq!(
+            check_guarded_basket_rebalance_with_skew(
+                &basket, 250_000_000_000, &valid_legs, 58_000_000, 1_700_000_000, 1_700_000_010, 20, 10
+            ),
+            Err(TailCollarError::StaleOracleTimestamp)
+        );
+        basket.last_rebalance_ts = 0;
+
+        // 7. Exact multi-leg settlement math: spot crashes -18% ($100 -> $82), legs 0 & 2 fire (mask = 0b101 = 5)
+        basket.perp_notional_e6 = 250_000_000_000;
+        basket.active_leg_count = 3;
+        basket.last_spot_e6 = 100_000_000;
+        for (i, l) in valid_legs.iter().enumerate() {
+            basket.legs[i] = CatalystLeg {
+                shares_e6: l.shares_e6,
+                entry_prob_bps: l.event_prob_bps,
+                coverage_weight_bps: l.coverage_weight_bps,
+                reserved: 0,
+            };
+        }
+        assert_eq!(settle_basket_epoch_collateral(&basket, 82_000_000, 0b101).unwrap(), 79_100_000_000);
+        assert_eq!(
+            settle_basket_epoch_collateral(&basket, 82_000_000, 0b1000),
+            Err(TailCollarError::InvalidBasketParams)
+        );
+
+        // 8. Processor test for UpdateBasketPolicy: keeper rotation works mid-position, risk change blocked (6017)
+        let program_id = Pubkey::new_unique();
+        let authority = Pubkey::new_unique();
+        let new_keeper = Pubkey::new_unique();
+        let oracle = Pubkey::new_unique();
+        let (pda, bump) = BasketPolicy::derive_pda(&program_id, &authority, 7);
+        basket.authority = authority;
+        basket.oracle_authority = oracle;
+        basket.basket_id = 7;
+        basket.bump = bump;
+        let mut pda_data = borsh::to_vec(&basket).unwrap();
+        let mut l1 = 1_000_000u64;
+        let mut l2 = 1_000_000u64;
+        let mut e1 = [];
+        let sys_owner = Pubkey::default();
+
+        // Mid-position keeper rotation succeeds
+        let ok_rot = borsh::to_vec(&TailCollarInstruction::UpdateBasketPolicy {
+            keeper: new_keeper,
+            oracle_authority: oracle,
+            max_leverage_bps: basket.max_leverage_bps,
+            max_jump_var_bps: basket.max_jump_var_bps,
+            max_hedge_budget_bps: basket.max_hedge_budget_bps,
+            max_single_leg_bps: basket.max_single_leg_bps,
+            max_oracle_staleness_sec: basket.max_oracle_staleness_sec,
+            max_slippage_bps: basket.max_slippage_bps,
+            jump_shock_bps: basket.jump_shock_bps,
+            drift_market_index: basket.drift_market_index,
+            drift_user: basket.drift_user,
+            pyth_feed_id: basket.pyth_feed_id,
+            max_pyth_conf_bps: basket.max_pyth_conf_bps,
+        })
+        .unwrap();
+        {
+            let accounts = [
+                AccountInfo::new(&authority, true, false, &mut l1, &mut e1, &sys_owner, false, 0),
+                AccountInfo::new(&pda, false, true, &mut l2, &mut pda_data, &program_id, false, 0),
+            ];
+            process_instruction(&program_id, &accounts, &ok_rot).expect("keeper rotation must succeed mid-position");
+        }
+        assert_eq!(BasketPolicy::try_from_slice(&pda_data).unwrap().keeper, new_keeper);
+
+        // Mid-position risk weakening MUST fail with EpochNotSettled (6017)
+        let bad_mut = borsh::to_vec(&TailCollarInstruction::UpdateBasketPolicy {
+            keeper: new_keeper,
+            oracle_authority: oracle,
+            max_leverage_bps: basket.max_leverage_bps,
+            max_jump_var_bps: basket.max_jump_var_bps,
+            max_hedge_budget_bps: basket.max_hedge_budget_bps,
+            max_single_leg_bps: 10_000, // trying to lift concentration cap mid-position!
+            max_oracle_staleness_sec: basket.max_oracle_staleness_sec,
+            max_slippage_bps: basket.max_slippage_bps,
+            jump_shock_bps: basket.jump_shock_bps,
+            drift_market_index: basket.drift_market_index,
+            drift_user: basket.drift_user,
+            pyth_feed_id: basket.pyth_feed_id,
+            max_pyth_conf_bps: basket.max_pyth_conf_bps,
+        })
+        .unwrap();
+        {
+            let accounts = [
+                AccountInfo::new(&authority, true, false, &mut l1, &mut e1, &sys_owner, false, 0),
+                AccountInfo::new(&pda, false, true, &mut l2, &mut pda_data, &program_id, false, 0),
+            ];
+            let err = process_instruction(&program_id, &accounts, &bad_mut).unwrap_err();
+            assert_eq!(err, ProgramError::from(TailCollarError::EpochNotSettled));
+        }
+    }
+
+    #[test]
+    fn test_v03_drift_v2_cpi_order_encoding_and_slippage_clamps() {
+        use super::drift_cpi::{
+            build_guarded_drift_order_params, encode_place_perp_order_ix_data,
+            DriftMarketType, DriftOrderType, DriftPositionDirection,
+            DRIFT_BIT_FLAGS_STANDARD_LIMIT, DRIFT_PLACE_PERP_ORDER_DISCRIMINATOR,
+        };
+
+        // 2.5x LONG $250,000 SOL-PERP at $58.00 with 20 bps slippage cap (standard Limit, bit_flags=0)
+        let long_p = build_guarded_drift_order_params(
+            250_000_000_000,
+            58_000_000,
+            20,
+            0,
+            7,
+            1_700_000_000,
+            60,
+        )
+        .unwrap();
+        assert_eq!(long_p.order_type, DriftOrderType::Limit);
+        assert_eq!(long_p.market_type, DriftMarketType::Perp);
+        assert_eq!(long_p.direction, DriftPositionDirection::Long);
+        assert_eq!(long_p.base_asset_amount, 4_310_344_827_586);
+        assert_eq!(long_p.price, 58_116_000);
+        assert_eq!(long_p.bit_flags, DRIFT_BIT_FLAGS_STANDARD_LIMIT);
+        assert_eq!(long_p.max_ts, Some(1_700_000_060));
+
+        let raw = encode_place_perp_order_ix_data(&long_p).unwrap();
+        assert_eq!(&raw[0..8], &DRIFT_PLACE_PERP_ORDER_DISCRIMINATOR);
+        assert_eq!(raw.len(), 48); // 8-byte Anchor disc + 40-byte Borsh OrderParams (bit_flags=0, max_ts=Some)
+        // Bit-exact byte parity with Python `tailcollar_engine/portfolio.py::build_guarded_drift_order`
+        let hex: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            hex,
+            "45a15dca787e4cb901010007c2829294eb030000a0c77603000000000000000000013cf1536500000000000000000000"
+        );
+
+        let short_p = build_guarded_drift_order_params(
+            -200_000_000_000,
+            58_000_000,
+            20,
+            0,
+            8,
+            1_700_000_000,
+            60,
+        )
+        .unwrap();
+        assert_eq!(short_p.direction, DriftPositionDirection::Short);
+        assert_eq!(short_p.price, 57_884_000);
+
+        assert_eq!(
+            build_guarded_drift_order_params(0, 58_000_000, 20, 0, 1, 1_700_000_000, 60),
+            Err(TailCollarError::InvalidDriftCpi)
+        );
     }
 }

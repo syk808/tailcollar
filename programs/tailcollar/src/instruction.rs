@@ -8,6 +8,8 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use solana_program::pubkey::Pubkey;
 
+use crate::basket::CatalystLegInput;
+
 #[derive(BorshSerialize, BorshDeserialize, Clone, Debug, PartialEq, Eq)]
 pub enum TailCollarInstruction {
     /// Initialize a PDA Event-Collar Vault with strict on-chain Risk Firewall bounds.
@@ -114,5 +116,90 @@ pub enum TailCollarInstruction {
     /// 3. `[]` pyth_price_update (owned by Pyth Receiver `rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ`)
     SettlePythEventEpoch {
         event_occurred: bool,
+    },
+
+    /// Initialize a Pyth-pinned Multi-Catalyst Event-Collar Basket PDA (v0.3.0, up to 3 correlated legs)
+    /// with basis-adjusted Jump-VaR enforcement, single-leg concentration cap, and Drift v2 CPI support.
+    ///
+    /// Accounts:
+    /// 0. `[signer, writable]` authority
+    /// 1. `[writable]` basket_pda (`["tailcollar_basket", authority, basket_id_le]`)
+    /// 2. `[]` system_program
+    InitializeBasketVault {
+        basket_id: u64,
+        keeper: Pubkey,
+        oracle_authority: Pubkey,
+        initial_collateral_e6: u64,
+        max_leverage_bps: u32,
+        max_jump_var_bps: u16,
+        max_hedge_budget_bps: u16,
+        max_single_leg_bps: u16,
+        max_oracle_staleness_sec: u32,
+        max_slippage_bps: u16,
+        jump_shock_bps: u16,
+        drift_market_index: u16,
+        /// Optional pinned Drift Protocol v2 `User` account (all-zero = dry-run/non-CPI only).
+        drift_user: Pubkey,
+        pyth_feed_id: [u8; 32],
+        max_pyth_conf_bps: u16,
+    },
+
+    /// Execute a Pyth-verified Multi-Catalyst Basket rebalance with basis-haircut Jump-VaR,
+    /// unconditional concentration cap, canonical Drift v2 `place_perp_order` payload construction, and optional live CPI.
+    ///
+    /// Accounts:
+    /// 0. `[signer]` actor (authority or authorized keeper)
+    /// 1. `[writable]` basket_pda
+    /// 2. `[signer]` oracle_authority (attests catalyst probs, conditional coverage weights & slippage)
+    /// 3. `[]` pyth_price_update (Pyth Receiver `PriceUpdateV2`)
+    /// 4.. `[optional, when dispatch_drift_cpi == true]` drift_program, drift_state, drift_user (mut), remaining_accounts...
+    ExecutePythBasketRebalance {
+        target_perp_notional_e6: i64,
+        legs: Vec<CatalystLegInput>,
+        quoted_slippage_bps: u16,
+        user_order_id: u8,
+        dispatch_drift_cpi: bool,
+    },
+
+    /// Settle an active Multi-Catalyst Basket epoch using the pinned Pyth feed and outcome bitmask.
+    ///
+    /// Accounts:
+    /// 0. `[signer]` authority
+    /// 1. `[writable]` basket_pda
+    /// 2. `[signer]` oracle_authority
+    /// 3. `[]` pyth_price_update (Pyth Receiver `PriceUpdateV2`)
+    SettlePythBasketEpoch {
+        outcomes_mask: u8,
+    },
+
+    /// Toggle emergency circuit breaker pause on a Multi-Catalyst Basket PDA (authority-only).
+    ///
+    /// Accounts:
+    /// 0. `[signer]` authority
+    /// 1. `[writable]` basket_pda
+    SetBasketPaused {
+        paused: bool,
+    },
+
+    /// Update Multi-Catalyst Basket policy or rotate keeper/oracle/Drift account (authority-only).
+    /// Keeper may be rotated anytime; mutating risk bounds, oracle, Pyth pin, or Drift config requires no open position.
+    ///
+    /// Accounts:
+    /// 0. `[signer]` authority
+    /// 1. `[writable]` basket_pda
+    UpdateBasketPolicy {
+        keeper: Pubkey,
+        oracle_authority: Pubkey,
+        max_leverage_bps: u32,
+        max_jump_var_bps: u16,
+        max_hedge_budget_bps: u16,
+        max_single_leg_bps: u16,
+        max_oracle_staleness_sec: u32,
+        max_slippage_bps: u16,
+        jump_shock_bps: u16,
+        drift_market_index: u16,
+        drift_user: Pubkey,
+        pyth_feed_id: [u8; 32],
+        max_pyth_conf_bps: u16,
     },
 }

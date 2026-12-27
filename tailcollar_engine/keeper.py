@@ -25,6 +25,13 @@ from tailcollar_engine.feeds import (
     fetch_live_catalyst_markets,
     fetch_live_perp_markets,
 )
+from tailcollar_engine.portfolio import (
+    BasketPolicySpec,
+    CatalystLegSpec,
+    build_guarded_drift_order,
+    check_guarded_basket_rebalance,
+    solve_optimal_basket_collar,
+)
 from tailcollar_engine.risk_firewall import (
     VaultPolicySpec,
     check_guarded_rebalance,
@@ -313,6 +320,156 @@ def plan_live_pyth_rebalance(
         "firewall_error": fw.error_name,
         "borsh_ix_len": len(ix_bytes),
         "borsh_ix_hex": ix_bytes.hex(),
+    }
+
+
+def encode_pyth_basket_rebalance_ix(
+    target_perp_notional_e6: int,
+    legs: list[CatalystLegSpec] | tuple[CatalystLegSpec, ...],
+    quoted_slippage_bps: int,
+    user_order_id: int = 1,
+    dispatch_drift_cpi: bool = False,
+) -> bytes:
+    """Serialize exact Borsh payload for `ExecutePythBasketRebalance` (tag=8)."""
+    buf = bytearray()
+    buf += struct.pack("<BqI", 8, int(target_perp_notional_e6), len(legs))
+    for leg in legs:
+        buf += struct.pack("<QHH", int(leg.shares_e6), int(leg.event_prob_bps), int(leg.coverage_weight_bps))
+    buf += struct.pack("<HBB", int(quoted_slippage_bps), int(user_order_id) & 0xFF, 1 if dispatch_drift_cpi else 0)
+    return bytes(buf)
+
+
+def plan_live_basket_rebalance(
+    leverage: float = 2.0,
+    max_conf_bps: int = 100,
+    quoted_slippage_bps: int = 20,
+    pyth_quote: dict[str, Any] | None = None,
+    catalysts: list[dict[str, Any]] | None = None,
+    collateral_usdc_e6: int | None = None,
+    drift_market_index: int = 0,
+) -> dict[str, Any]:
+    """Fail-closed v0.3.0 multi-catalyst basket & Drift Protocol v2 CPI order planner."""
+    pyth = pyth_quote if pyth_quote is not None else fetch_live_pyth_devnet_quote(max_conf_bps=max_conf_bps)
+    if not pyth.get("verified"):
+        return {
+            "pyth_devnet": pyth,
+            "firewall_ok": False,
+            "firewall_error": str(pyth.get("error_name") or "InvalidPythOracle"),
+            "borsh_ix_len": 0,
+            "borsh_ix_hex": "",
+            "drift_order": None,
+        }
+
+    required_polarity = "BEARISH_TAIL" if leverage >= 0 else "BULLISH_TAIL"
+    cats = catalysts if catalysts is not None else fetch_live_catalyst_markets(limit=10)
+    matching = [c for c in cats if c.get("polarity") == required_polarity]
+    if not matching:
+        return {
+            "pyth_devnet": pyth,
+            "required_polarity": required_polarity,
+            "firewall_ok": False,
+            "firewall_error": "NoMatchingOppositeCatalyst",
+            "borsh_ix_len": 0,
+            "borsh_ix_hex": "",
+            "drift_order": None,
+        }
+
+    coll = collateral_usdc_e6 if (collateral_usdc_e6 and collateral_usdc_e6 > 0) else 100_000_000_000
+    basket = BasketPolicySpec(
+        collateral_usdc_e6=coll,
+        max_leverage_bps=30_000,
+        max_jump_var_bps=1_500,
+        max_hedge_budget_bps=1_000,
+        max_single_leg_bps=5_500,
+        max_oracle_staleness_sec=60,
+        max_slippage_bps=50,
+        jump_shock_bps=1_800,
+        drift_market_index=drift_market_index,
+    )
+    spot_e6 = int(pyth["spot_price_e6"])
+    pub_ts = int(pyth["publish_time"])
+    now_ts = int(time.time())
+    notional_e6 = int(round(coll * leverage))
+
+    solved = solve_optimal_basket_collar(basket, notional_e6, spot_e6, matching)
+    if not solved["feasible"]:
+        return {
+            "pyth_devnet": pyth,
+            "required_polarity": required_polarity,
+            "firewall_ok": False,
+            "firewall_error": solved["reason"],
+            "borsh_ix_len": 0,
+            "borsh_ix_hex": "",
+            "drift_order": None,
+        }
+
+    legs = [
+        CatalystLegSpec(
+            shares_e6=int(leg["shares_e6"]),
+            event_prob_bps=int(leg["event_prob_bps"]),
+            coverage_weight_bps=int(leg["coverage_weight_bps"]),
+            label=leg["label"],
+            source=str(leg.get("source") or "Polymarket Live"),
+        )
+        for leg in solved["legs"]
+    ]
+    fw = check_guarded_basket_rebalance(
+        basket=basket,
+        target_perp_notional_e6=notional_e6,
+        legs=legs,
+        spot_price_e6=spot_e6,
+        oracle_publish_ts=pub_ts,
+        current_unix_ts=now_ts,
+        quoted_slippage_bps=quoted_slippage_bps,
+        max_future_skew_sec=PYTH_MAX_FUTURE_SKEW_SEC,
+    )
+    if not fw.ok:
+        return {
+            "pyth_devnet": pyth,
+            "required_polarity": required_polarity,
+            "firewall_ok": False,
+            "firewall_error": fw.error_name,
+            "borsh_ix_len": 0,
+            "borsh_ix_hex": "",
+            "drift_order": None,
+        }
+
+    drift = build_guarded_drift_order(
+        target_perp_notional_e6=notional_e6,
+        spot_price_e6=spot_e6,
+        quoted_slippage_bps=quoted_slippage_bps,
+        market_index=drift_market_index,
+        user_order_id=1,
+        current_unix_ts=now_ts,
+        max_oracle_staleness_sec=basket.max_oracle_staleness_sec,
+    )
+    ix_bytes = encode_pyth_basket_rebalance_ix(
+        target_perp_notional_e6=notional_e6,
+        legs=legs,
+        quoted_slippage_bps=quoted_slippage_bps,
+        user_order_id=1,
+        dispatch_drift_cpi=False,
+    )
+    return {
+        "pyth_devnet": pyth,
+        "required_polarity": required_polarity,
+        "firewall_ok": True,
+        "firewall_error": "OK",
+        "legs": solved["legs"],
+        "total_hedge_cost_pct": round((fw.total_hedge_cost_e6 / max(coll, 1)) * 100.0, 2),
+        "max_leg_concentration_pct": round(fw.max_leg_concentration_bps / 100.0, 2),
+        "protected_jump_loss_pct": round(fw.net_tail_loss_bps / 100.0, 2),
+        "borsh_ix_len": len(ix_bytes),
+        "borsh_ix_hex": ix_bytes.hex(),
+        "drift_order": {
+            "market_index": drift.market_index,
+            "direction": "LONG" if drift.direction == 0 else "SHORT",
+            "base_asset_amount": drift.base_asset_amount,
+            "limit_price_usd": round(drift.price / 1e6, 6),
+            "max_ts": drift.max_ts,
+            "ix_len": drift.ix_len,
+            "ix_data_hex": drift.ix_data_hex,
+        },
     }
 
 

@@ -11,9 +11,21 @@ from tailcollar_engine.keeper import (
     PYTH_MAX_FUTURE_SKEW_SEC,
     PYTH_RECEIVER_PROGRAM_ID,
     SOL_USD_FEED_ID,
+    encode_pyth_basket_rebalance_ix,
     encode_pyth_guarded_rebalance_ix,
     parse_and_verify_pyth_v2,
+    plan_live_basket_rebalance,
     plan_live_pyth_rebalance,
+)
+from tailcollar_engine.portfolio import (
+    DRIFT_PLACE_PERP_ORDER_DISCRIMINATOR,
+    BasketPolicySpec,
+    CatalystLegSpec,
+    build_guarded_drift_order,
+    check_guarded_basket_rebalance,
+    run_multi_catalyst_copula_mc,
+    settle_basket_epoch_collateral,
+    solve_optimal_basket_collar,
 )
 from tailcollar_engine.risk_firewall import (
     VaultPolicySpec,
@@ -248,3 +260,132 @@ def test_basis_risk_correlation_monotonicity():
     assert rows[0]["rho"] == 1.0 and rows[0]["basis_miss_prob_pct"] == 0.0
     assert rows[-1]["basis_miss_prob_pct"] > rows[1]["basis_miss_prob_pct"] > 0.0
     assert rows[0]["cvar_reduction_pct"] > rows[-1]["cvar_reduction_pct"]
+
+
+def test_v03_basket_firewall_exact_rust_parity_and_drift_cpi_encoding():
+    """Asserts bit-exact parity with `programs/tailcollar/src/{basket,drift_cpi}.rs`."""
+    import pytest
+
+    basket = BasketPolicySpec(
+        collateral_usdc_e6=100_000_000_000,
+        max_leverage_bps=30_000,
+        max_jump_var_bps=1_500,
+        max_hedge_budget_bps=1_000,
+        max_single_leg_bps=5_500,
+        max_oracle_staleness_sec=60,
+        max_slippage_bps=50,
+        jump_shock_bps=1_800,
+        drift_market_index=0,
+    )
+    legs = [
+        CatalystLegSpec(18_000_000_000, 1_800, 8_500, "Fed Hold"),
+        CatalystLegSpec(15_000_000_000, 1_400, 8_000, "BTC Stress"),
+        CatalystLegSpec(13_000_000_000, 1_200, 7_500, "Tariff Shock"),
+    ]
+    chk = check_guarded_basket_rebalance(basket, 250_000_000_000, legs, 58_000_000, 1_700_000_000, 1_700_000_010, 20, 10)
+    assert chk.ok
+    assert chk.total_shares_e6 == 46_000_000_000
+    assert chk.total_hedge_cost_e6 == 6_900_000_000
+    assert chk.effective_gross_payout_e6 == 37_050_000_000
+    assert chk.net_tail_loss_e6 == 14_850_000_000
+    assert chk.net_tail_loss_bps == 1_485
+    assert chk.max_leg_concentration_bps == 4_130
+
+    # B2 attack 1: 1-leg concentration bypass -> 6022
+    one_leg = [CatalystLegSpec(50_000_000_000, 1_400, 9_000)]
+    assert check_guarded_basket_rebalance(basket, 250_000_000_000, one_leg, 58_000_000, 1_700_000_000, 1_700_000_010, 20, 10).error_code == 6022
+
+    # B2 attack 2: Dummy-leg dilution (w <= p) -> 6023
+    dummy = [CatalystLegSpec(42_000_000_000, 1_500, 9_000), CatalystLegSpec(35_000_000_000, 100, 100)]
+    assert check_guarded_basket_rebalance(basket, 250_000_000_000, dummy, 58_000_000, 1_700_000_000, 1_700_000_010, 20, 10).error_code == 6023
+
+    # B2 attack 3: Effective-payout concentration > 55% even when raw shares are 50/50 -> 6022
+    eff_conc = [CatalystLegSpec(30_000_000_000, 1_500, 9_000), CatalystLegSpec(30_000_000_000, 1_500, 3_000)]
+    assert check_guarded_basket_rebalance(basket, 250_000_000_000, eff_conc, 58_000_000, 1_700_000_000, 1_700_000_010, 20, 10).error_code == 6022
+
+    # Cross-epoch monotonic Pyth watermark blocks reopening with older quote -> 6009
+    monotone_basket = BasketPolicySpec(collateral_usdc_e6=100_000_000_000, max_single_leg_bps=5_500, last_rebalance_ts=1_700_000_005)
+    assert check_guarded_basket_rebalance(monotone_basket, 250_000_000_000, legs, 58_000_000, 1_700_000_000, 1_700_000_010, 20, 10).error_code == 6009
+
+    # Multi-leg exact settlement parity with Rust (mask = 0b101 -> $79,100)
+    active_basket = BasketPolicySpec(
+        collateral_usdc_e6=100_000_000_000,
+        perp_notional_e6=250_000_000_000,
+        active_legs=tuple(legs),
+        last_spot_e6=100_000_000,
+    )
+    assert settle_basket_epoch_collateral(active_basket, 82_000_000, 0b101) == 79_100_000_000
+
+    # Drift v2 CPI wire encoding bit-exact parity with Rust `drift_cpi.rs` (bit_flags=0, 48B)
+    long_order = build_guarded_drift_order(250_000_000_000, 58_000_000, 20, 0, 7, 1_700_000_000, 60)
+    assert long_order.ix_len == 48
+    assert long_order.bit_flags == 0
+    assert bytes.fromhex(long_order.ix_data_hex)[:8] == DRIFT_PLACE_PERP_ORDER_DISCRIMINATOR
+    assert long_order.ix_data_hex == "45a15dca787e4cb901010007c2829294eb030000a0c77603000000000000000000013cf1536500000000000000000000"
+    assert long_order.base_asset_amount == 4_310_344_827_586
+    assert long_order.price == 58_116_000
+
+    short_order = build_guarded_drift_order(-200_000_000_000, 58_000_000, 20, 0, 8, 1_700_000_000, 60)
+    assert short_order.price == 57_884_000
+
+    # Non-SPD correlation regime raises explicit ValueError instead of silent Cholesky crash
+    with pytest.raises(ValueError, match="Non-SPD"):
+        run_multi_catalyst_copula_mc(100_000.0, 250_000.0, 30_000.0, 0.16, [(15_000.0, 0.16), (15_000.0, 0.14), (15_000.0, 0.12)], rho_jump_catalyst=0.76, rho_inter_catalyst=0.35, n_paths=100)
+
+    # Basket Borsh ix serialization sanity (tag=8, 3 legs -> 53 bytes)
+    ix = encode_pyth_basket_rebalance_ix(250_000_000_000, legs, 20, user_order_id=1, dispatch_drift_cpi=False)
+    assert len(ix) == 53 and ix[0] == 8
+
+
+def test_v03_multi_catalyst_copula_reduces_basis_miss_and_basket_keeper_fail_closed():
+    import time
+
+    basket = BasketPolicySpec(collateral_usdc_e6=100_000_000_000, max_single_leg_bps=5_500)
+    cands = [
+        {"question": "Fed hawkish hold?", "polarity": "BEARISH_TAIL", "yes_prob": 0.16, "yes_prob_bps": 1600, "rho_to_jump": 0.78},
+        {"question": "BTC stress dip?", "polarity": "BEARISH_TAIL", "yes_prob": 0.14, "yes_prob_bps": 1400, "rho_to_jump": 0.78},
+        {"question": "Tariff shock?", "polarity": "BEARISH_TAIL", "yes_prob": 0.12, "yes_prob_bps": 1200, "rho_to_jump": 0.78},
+    ]
+    plan = solve_optimal_basket_collar(basket, 200_000_000_000, 58_000_000, cands)
+    assert plan["feasible"]
+    assert len(plan["legs"]) == 3
+    assert plan["max_leg_concentration_pct"] <= 55.0
+    assert plan["protected_jump_loss_pct"] <= 15.0
+
+    # Equal-budget apples-to-apples comparison at exact same Gaussian copula regime (rho_jump=0.78, rho_inter=0.45)
+    basket_legs = [(leg["shares_usd"], leg["prob_pct"] / 100.0) for leg in plan["legs"]]
+    budget = sum(s * p for s, p in basket_legs)
+    single_prob = basket_legs[0][1]
+    mc = run_multi_catalyst_copula_mc(
+        collateral_usd=100_000.0,
+        perp_notional_usd=200_000.0,
+        single_leg_shares_usd=budget / single_prob,
+        single_leg_prob=single_prob,
+        basket_legs=basket_legs,
+        p_jump=0.18,
+        rho_jump_catalyst=0.78,
+        rho_inter_catalyst=0.45,
+        n_paths=6_000,
+    )
+    assert mc["basket_v03"]["cond_all_miss_pct"] < mc["single_catalyst_v02"]["cond_basis_miss_pct"] * 0.55
+    assert mc["basket_v03"]["cvar99_pct"] < mc["single_catalyst_v02"]["cvar99_pct"]
+
+    # Fail-closed keeper test on unverified Pyth quote
+    bad = plan_live_basket_rebalance(leverage=2.0, pyth_quote={"verified": False, "error_name": "InvalidPythOracle"}, catalysts=cands)
+    assert not bad["firewall_ok"] and bad["borsh_ix_hex"] == "" and bad["drift_order"] is None
+
+    # Exact integer leg preservation (H1 regression check: no float-rounding drift on coverage_weight_bps!)
+    fresh = plan_live_basket_rebalance(
+        leverage=2.0,
+        pyth_quote={"verified": True, "spot_price_e6": 58_000_000, "publish_time": int(time.time()) - 5},
+        catalysts=cands,
+        collateral_usdc_e6=100_000_000_000,
+    )
+    assert fresh["firewall_ok"]
+    assert fresh["borsh_ix_len"] == 53
+    assert fresh["drift_order"]["ix_len"] == 48
+    assert fresh["drift_order"]["ix_data_hex"].startswith("45a15dca787e4cb9")
+    # Decode serialized leg 0 coverage_weight_bps from borsh_ix_hex and confirm exact match with solved integer!
+    ix_bytes = bytes.fromhex(fresh["borsh_ix_hex"])
+    _, _, leg0_cov_bps = struct.unpack_from("<QHH", ix_bytes, 13)
+    assert leg0_cov_bps == fresh["legs"][0]["coverage_weight_bps"]
