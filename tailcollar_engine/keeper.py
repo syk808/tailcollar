@@ -40,8 +40,17 @@ from tailcollar_engine.risk_firewall import (
 
 PYTH_RECEIVER_PROGRAM_ID = "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ"
 PYTH_DEVNET_SOL_USD_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
+PYTH_DEVNET_BTC_USD_ACCOUNT = "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo"
+PYTH_DEVNET_ETH_USD_ACCOUNT = "42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC"
 PRICE_UPDATE_V2_DISCRIMINATOR = bytes([34, 241, 35, 99, 157, 126, 244, 205])
 SOL_USD_FEED_ID = bytes.fromhex("ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d")
+BTC_USD_FEED_ID = bytes.fromhex("e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43")
+ETH_USD_FEED_ID = bytes.fromhex("ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace")
+PYTH_DEVNET_FEEDS: tuple[tuple[str, str, bytes, int], ...] = (
+    ("SOL/USD", PYTH_DEVNET_SOL_USD_ACCOUNT, SOL_USD_FEED_ID, 0),
+    ("BTC/USD", PYTH_DEVNET_BTC_USD_ACCOUNT, BTC_USD_FEED_ID, 1),
+    ("ETH/USD", PYTH_DEVNET_ETH_USD_ACCOUNT, ETH_USD_FEED_ID, 2),
+)
 MIN_FULL_PRICE_UPDATE_V2_LEN = 133
 MAX_ALLOWED_CONF_BPS = 500
 PYTH_MAX_FUTURE_SKEW_SEC = 10
@@ -179,6 +188,59 @@ def fetch_live_pyth_devnet_quote(
             "error_code": 6019,
             "error_name": f"RpcError: {exc}",
         }
+
+
+def fetch_multi_asset_pyth_devnet_quotes(
+    max_conf_bps: int = 100,
+    max_staleness_sec: int = 60,
+    rpc_url: str = SOLANA_DEVNET_RPC,
+    timeout: float = 8.0,
+) -> list[dict[str, Any]]:
+    """Verify live Solana Devnet Pyth PriceUpdateV2 feeds across SOL/BTC/ETH with fail-closed staleness checks."""
+    out: list[dict[str, Any]] = []
+    for pair, acct, feed_id, drift_idx in PYTH_DEVNET_FEEDS:
+        q = fetch_live_pyth_devnet_quote(
+            account_pubkey=acct,
+            expected_feed_id=feed_id,
+            max_conf_bps=max_conf_bps,
+            rpc_url=rpc_url,
+            timeout=timeout,
+        )
+        age_sec = q.get("age_sec")
+        if not q.get("verified"):
+            guard_error_code = int(q.get("error_code") or 6019)
+            guard_status = f"BLOCKED ({guard_error_code})"
+            rebalance_allowed = False
+        elif age_sec is None or age_sec > max_staleness_sec:
+            guard_error_code = 6009
+            guard_status = "STALE_ORACLE_BLOCKED (6009)"
+            rebalance_allowed = False
+        elif age_sec < -PYTH_MAX_FUTURE_SKEW_SEC:
+            guard_error_code = 6010
+            guard_status = "FUTURE_SKEW_BLOCKED (6010)"
+            rebalance_allowed = False
+        else:
+            guard_error_code = 0
+            guard_status = "LIVE_GUARD_PASS"
+            rebalance_allowed = True
+
+        out.append(
+            {
+                "pair": pair,
+                "drift_market_index": drift_idx,
+                "account": acct,
+                "feed_id_hex": feed_id.hex(),
+                "verified": bool(q.get("verified")),
+                "rebalance_allowed": rebalance_allowed,
+                "guard_status": guard_status,
+                "spot_price_usd": q.get("spot_price_usd", 0.0),
+                "conf_bps": q.get("conf_bps", 0),
+                "publish_time": q.get("publish_time", 0),
+                "age_sec": age_sec,
+                "error_code": guard_error_code,
+            }
+        )
+    return out
 
 
 def fetch_live_vault_collateral_e6(

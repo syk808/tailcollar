@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,10 @@ from tailcollar_engine.feeds import (
     fetch_live_perp_markets,
     probe_solana_devnet,
 )
-from tailcollar_engine.keeper import fetch_live_pyth_devnet_quote
+from tailcollar_engine.keeper import (
+    fetch_live_pyth_devnet_quote,
+    fetch_multi_asset_pyth_devnet_quotes,
+)
 from tailcollar_engine.portfolio import (
     DRIFT_PROGRAM_ID,
     BasketPolicySpec,
@@ -68,6 +72,44 @@ def run_adversarial_firewall_matrix(vault: VaultPolicySpec, spot_e6: int) -> lis
     return rows
 
 
+def build_carry_breakeven_matrix(
+    vault: VaultPolicySpec,
+    spot_e6: int,
+    event_prob_bps: int,
+    funding_rate_hourly: float,
+) -> list[dict[str, Any]]:
+    """Compute hedge cost, Jump-VaR protection & funding-carry break-even days across leverage regimes."""
+    rows: list[dict[str, Any]] = []
+    for lev in (1.5, 2.0, 2.5, 3.0):
+        for direction, sign in (("LONG", 1), ("SHORT", -1)):
+            notional_e6 = int(round(vault.collateral_usdc_e6 * lev)) * sign
+            p = solve_optimal_collar(
+                vault=vault,
+                target_perp_notional_e6=notional_e6,
+                spot_price_e6=spot_e6,
+                event_prob_bps=event_prob_bps,
+                funding_rate_hourly=funding_rate_hourly,
+            )
+            signed_daily_carry_pct = (-sign) * funding_rate_hourly * 24.0 * lev * 100.0
+            raw_be = p.carry_breakeven_days if p.feasible else None
+            be_days = raw_be if (raw_be is not None and math.isfinite(raw_be)) else None
+            rows.append(
+                {
+                    "regime": f"{lev:.1f}x {direction}",
+                    "leverage": lev,
+                    "direction": direction,
+                    "hedge_cost_pct": round(p.hedge_cost_bps / 100.0, 2),
+                    "daily_carry_pct": round(signed_daily_carry_pct, 4),
+                    "breakeven_days": be_days,
+                    "unhedged_jvar_pct": round(p.unhedged_jump_loss_bps / 100.0, 2),
+                    "protected_jvar_pct": round(p.protected_jump_loss_bps / 100.0, 2),
+                    "feasible": p.feasible,
+                    "reason": p.reason,
+                }
+            )
+    return rows
+
+
 def run_tailcollar_snapshot(
     include_live_feeds: bool = True,
     out_path: Path | None = None,
@@ -86,6 +128,7 @@ def run_tailcollar_snapshot(
     catalysts: list[dict[str, Any]] = []
     devnet = probe_solana_devnet() if include_live_feeds else None
     pyth_quote = fetch_live_pyth_devnet_quote() if include_live_feeds else None
+    pyth_multi_asset = fetch_multi_asset_pyth_devnet_quotes() if include_live_feeds else []
 
     if include_live_feeds:
         try:
@@ -190,6 +233,12 @@ def run_tailcollar_snapshot(
         )
 
     firewall_matrix = run_adversarial_firewall_matrix(vault, spot_e6)
+    carry_breakeven = build_carry_breakeven_matrix(
+        vault=vault,
+        spot_e6=spot_e6,
+        event_prob_bps=primary_cat["yes_prob_bps"],
+        funding_rate_hourly=sol_perp["funding_hourly"],
+    )
 
     # v0.3.0 Multi-Catalyst Diversified Basket + Consistent Gaussian-Copula Calibration & Equal-Budget MC + Drift v2 CPI
     copula_rho_jump = 0.78
@@ -263,6 +312,7 @@ def run_tailcollar_snapshot(
     )
 
     snapshot: dict[str, Any] = {
+        "release_version": "1.0.0",
         "generated_at": int(time.time()),
         "solana_devnet": {
             "rpc_url": devnet.rpc_url if devnet else "https://api.devnet.solana.com",
@@ -315,6 +365,8 @@ def run_tailcollar_snapshot(
         "live_collars": live_collars,
         "basis_risk_stress": basis_risk_stress,
         "firewall_matrix": firewall_matrix,
+        "pyth_multi_asset_matrix": pyth_multi_asset,
+        "carry_breakeven_matrix": carry_breakeven,
         "multi_catalyst_basket": {
             "policy": {
                 "max_single_leg_pct": 55.0,

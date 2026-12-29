@@ -1,8 +1,9 @@
 {
-  "generated_at": 1798332006,
+  "release_version": "1.0.0",
+  "generated_at": 1798518566,
   "solana_devnet": {
     "rpc_url": "https://api.devnet.solana.com",
-    "slot": 537489325,
+    "slot": 538267797,
     "reachable": true,
     "program_id": "DKFRonJrb1JjcdHXCTjjVKtTjaryW1unZrn2ydS63MrL",
     "demo_vault_pda": "Ak6xirA4RhAFFfQvN694WVUh7ysyBgArUxxaEmmcs4zY",
@@ -22,12 +23,12 @@
     "account": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
     "owner": "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
     "feed_id_hex": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d",
-    "spot_price_usd": 59.965081,
-    "spot_price_e6": 59965081,
-    "conf_bps": 3,
-    "publish_time": 1798331982,
-    "age_sec": 20,
-    "posted_slot": 537489266,
+    "spot_price_usd": 60.248351,
+    "spot_price_e6": 60248351,
+    "conf_bps": 5,
+    "publish_time": 1798515967,
+    "age_sec": 2591,
+    "posted_slot": 538256988,
     "error_code": 0,
     "error_name": "OK"
   },
@@ -42,24 +43,24 @@
   },
   "primary_benchmark": {
     "symbol": "SOL-PERP",
-    "mark_price": 59.962,
+    "mark_price": 60.1674,
     "catalyst_question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
-    "catalyst_prob_pct": 10.5,
-    "optimal_shares_usd": 33519.55,
-    "hedge_cost_usd": 3519.55,
-    "hedge_cost_pct": 3.52,
+    "catalyst_prob_pct": 11.5,
+    "optimal_shares_usd": 33898.31,
+    "hedge_cost_usd": 3898.31,
+    "hedge_cost_pct": 3.9,
     "unhedged_jump_var_pct": 45.0,
     "protected_jump_var_pct": 15.0,
     "firewall_status": "OK",
     "monte_carlo": {
       "paths": 10000,
       "leverage": 2.5,
-      "unhedged_var99_pct": 73.46,
-      "collar_var99_pct": 53.69,
-      "unhedged_cvar99_pct": 82.81,
-      "collar_cvar99_pct": 61.52,
+      "unhedged_var99_pct": 74.2,
+      "collar_var99_pct": 54.05,
+      "unhedged_cvar99_pct": 83.37,
+      "collar_cvar99_pct": 61.91,
       "cvar_reduction_pct": 25.7,
-      "unhedged_liquidation_prob_pct": 0.18,
+      "unhedged_liquidation_prob_pct": 0.19,
       "collar_liquidation_prob_pct": 0.0
     },
     "payoff_curve": [
@@ -67,91 +68,91 @@
         "spot_shock_pct": -35.0,
         "unhedged_pnl_pct": -87.5,
         "collar_event_yes_pct": -57.5,
-        "collar_event_no_pct": -91.02
+        "collar_event_no_pct": -91.4
       },
       {
         "spot_shock_pct": -30.0,
         "unhedged_pnl_pct": -75.0,
         "collar_event_yes_pct": -45.0,
-        "collar_event_no_pct": -78.52
+        "collar_event_no_pct": -78.9
       },
       {
         "spot_shock_pct": -25.0,
         "unhedged_pnl_pct": -62.5,
         "collar_event_yes_pct": -32.5,
-        "collar_event_no_pct": -66.02
+        "collar_event_no_pct": -66.4
       },
       {
         "spot_shock_pct": -20.0,
         "unhedged_pnl_pct": -50.0,
         "collar_event_yes_pct": -20.0,
-        "collar_event_no_pct": -53.52
+        "collar_event_no_pct": -53.9
       },
       {
         "spot_shock_pct": -15.0,
         "unhedged_pnl_pct": -37.5,
         "collar_event_yes_pct": -7.5,
-        "collar_event_no_pct": -41.02
+        "collar_event_no_pct": -41.4
       },
       {
         "spot_shock_pct": -10.0,
         "unhedged_pnl_pct": -25.0,
         "collar_event_yes_pct": 5.0,
-        "collar_event_no_pct": -28.52
+        "collar_event_no_pct": -28.9
       },
       {
         "spot_shock_pct": -5.0,
         "unhedged_pnl_pct": -12.5,
         "collar_event_yes_pct": 17.5,
-        "collar_event_no_pct": -16.02
+        "collar_event_no_pct": -16.4
       },
       {
         "spot_shock_pct": 0.0,
         "unhedged_pnl_pct": 0.0,
         "collar_event_yes_pct": 30.0,
-        "collar_event_no_pct": -3.52
+        "collar_event_no_pct": -3.9
       },
       {
         "spot_shock_pct": 5.0,
         "unhedged_pnl_pct": 12.5,
         "collar_event_yes_pct": 42.5,
-        "collar_event_no_pct": 8.98
+        "collar_event_no_pct": 8.6
       },
       {
         "spot_shock_pct": 10.0,
         "unhedged_pnl_pct": 25.0,
         "collar_event_yes_pct": 55.0,
-        "collar_event_no_pct": 21.48
+        "collar_event_no_pct": 21.1
       },
       {
         "spot_shock_pct": 15.0,
         "unhedged_pnl_pct": 37.5,
         "collar_event_yes_pct": 67.5,
-        "collar_event_no_pct": 33.98
+        "collar_event_no_pct": 33.6
       },
       {
         "spot_shock_pct": 20.0,
         "unhedged_pnl_pct": 50.0,
         "collar_event_yes_pct": 80.0,
-        "collar_event_no_pct": 46.48
+        "collar_event_no_pct": 46.1
       },
       {
         "spot_shock_pct": 25.0,
         "unhedged_pnl_pct": 62.5,
         "collar_event_yes_pct": 92.5,
-        "collar_event_no_pct": 58.98
+        "collar_event_no_pct": 58.6
       },
       {
         "spot_shock_pct": 30.0,
         "unhedged_pnl_pct": 75.0,
         "collar_event_yes_pct": 105.0,
-        "collar_event_no_pct": 71.48
+        "collar_event_no_pct": 71.1
       },
       {
         "spot_shock_pct": 35.0,
         "unhedged_pnl_pct": 87.5,
         "collar_event_yes_pct": 117.5,
-        "collar_event_no_pct": 83.98
+        "collar_event_no_pct": 83.6
       }
     ]
   },
@@ -159,42 +160,42 @@
     {
       "symbol": "SOL-PERP",
       "coin": "SOL",
-      "mark_price": 59.962,
-      "funding_hourly": -1.77911e-05,
-      "funding_8h_bps": -1.423,
-      "funding_apr_pct": -15.59,
-      "volume_24h_usd": 118379575.95,
-      "open_interest_usd": 300403003.79
+      "mark_price": 60.1674,
+      "funding_hourly": 1.20534e-05,
+      "funding_8h_bps": 0.964,
+      "funding_apr_pct": 10.56,
+      "volume_24h_usd": 76163894.54,
+      "open_interest_usd": 294206534.47
     },
     {
       "symbol": "BTC-PERP",
       "coin": "BTC",
-      "mark_price": 49370.0,
+      "mark_price": 49204.0,
       "funding_hourly": 1.25e-05,
       "funding_8h_bps": 1.0,
       "funding_apr_pct": 10.95,
-      "volume_24h_usd": 1666161817.42,
-      "open_interest_usd": 2549653665.45
+      "volume_24h_usd": 2788654664.7,
+      "open_interest_usd": 2553538999.98
     },
     {
       "symbol": "ETH-PERP",
       "coin": "ETH",
-      "mark_price": 1580.3,
-      "funding_hourly": -1.0396e-06,
-      "funding_8h_bps": -0.083,
-      "funding_apr_pct": -0.91,
-      "volume_24h_usd": 274238854.08,
-      "open_interest_usd": 1039870237.05
+      "mark_price": 1581.4,
+      "funding_hourly": 1.25e-05,
+      "funding_8h_bps": 1.0,
+      "funding_apr_pct": 10.95,
+      "volume_24h_usd": 506461043.69,
+      "open_interest_usd": 1078978019.26
     },
     {
       "symbol": "HYPE-PERP",
       "coin": "HYPE",
-      "mark_price": 69.284,
+      "mark_price": 69.18,
       "funding_hourly": 1.25e-05,
       "funding_8h_bps": 1.0,
       "funding_apr_pct": 10.95,
-      "volume_24h_usd": 86983530.04,
-      "open_interest_usd": 1313811051.37
+      "volume_24h_usd": 180348848.89,
+      "open_interest_usd": 1319892077.12
     }
   ],
   "live_catalysts": [
@@ -204,9 +205,9 @@
       "question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
       "polarity": "BEARISH_TAIL",
       "end_date": "2027-01-28T04:59:00Z",
-      "yes_prob": 0.105,
-      "yes_prob_bps": 1050,
-      "volume_24h_usd": 93315.16
+      "yes_prob": 0.115,
+      "yes_prob_bps": 1150,
+      "volume_24h_usd": 531064.84
     }
   ],
   "live_collars": [
@@ -215,16 +216,16 @@
       "coin": "SOL",
       "direction": "LONG + PUT-EVENT",
       "polarity": "BEARISH_TAIL",
-      "mark_price": 59.962,
-      "funding_apr_pct": -15.59,
-      "signed_carry_apr_pct": 15.59,
+      "mark_price": 60.1674,
+      "funding_apr_pct": 10.56,
+      "signed_carry_apr_pct": -10.56,
       "catalyst_question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
-      "catalyst_prob_pct": 10.5,
-      "optimal_shares_usd": 23464.0,
-      "hedge_cost_pct": 2.46,
+      "catalyst_prob_pct": 11.5,
+      "optimal_shares_usd": 23729.0,
+      "hedge_cost_pct": 2.73,
       "unhedged_jvar_pct": 36.0,
       "protected_jvar_pct": 15.0,
-      "carry_breakeven_days": 28.85,
+      "carry_breakeven_days": null,
       "firewall_ok": true,
       "firewall_reason": "OK"
     },
@@ -233,13 +234,13 @@
       "coin": "BTC",
       "direction": "LONG + PUT-EVENT",
       "polarity": "BEARISH_TAIL",
-      "mark_price": 49370.0,
+      "mark_price": 49204.0,
       "funding_apr_pct": 10.95,
       "signed_carry_apr_pct": -10.95,
       "catalyst_question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
-      "catalyst_prob_pct": 10.5,
-      "optimal_shares_usd": 23464.0,
-      "hedge_cost_pct": 2.46,
+      "catalyst_prob_pct": 11.5,
+      "optimal_shares_usd": 23729.0,
+      "hedge_cost_pct": 2.73,
       "unhedged_jvar_pct": 36.0,
       "protected_jvar_pct": 15.0,
       "carry_breakeven_days": null,
@@ -251,16 +252,16 @@
       "coin": "ETH",
       "direction": "LONG + PUT-EVENT",
       "polarity": "BEARISH_TAIL",
-      "mark_price": 1580.3,
-      "funding_apr_pct": -0.91,
-      "signed_carry_apr_pct": 0.91,
+      "mark_price": 1581.4,
+      "funding_apr_pct": 10.95,
+      "signed_carry_apr_pct": -10.95,
       "catalyst_question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
-      "catalyst_prob_pct": 10.5,
-      "optimal_shares_usd": 23464.0,
-      "hedge_cost_pct": 2.46,
+      "catalyst_prob_pct": 11.5,
+      "optimal_shares_usd": 23729.0,
+      "hedge_cost_pct": 2.73,
       "unhedged_jvar_pct": 36.0,
       "protected_jvar_pct": 15.0,
-      "carry_breakeven_days": 493.72,
+      "carry_breakeven_days": null,
       "firewall_ok": true,
       "firewall_reason": "OK"
     },
@@ -269,13 +270,13 @@
       "coin": "HYPE",
       "direction": "LONG + PUT-EVENT",
       "polarity": "BEARISH_TAIL",
-      "mark_price": 69.284,
+      "mark_price": 69.18,
       "funding_apr_pct": 10.95,
       "signed_carry_apr_pct": -10.95,
       "catalyst_question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
-      "catalyst_prob_pct": 10.5,
-      "optimal_shares_usd": 23464.0,
-      "hedge_cost_pct": 2.46,
+      "catalyst_prob_pct": 11.5,
+      "optimal_shares_usd": 23729.0,
+      "hedge_cost_pct": 2.73,
       "unhedged_jvar_pct": 36.0,
       "protected_jvar_pct": 15.0,
       "carry_breakeven_days": null,
@@ -288,61 +289,61 @@
       "rho": 1.0,
       "leverage": 2.5,
       "basis_miss_prob_pct": 0.0,
-      "unhedged_var99_pct": 73.46,
-      "collar_var99_pct": 53.69,
-      "unhedged_cvar99_pct": 82.81,
-      "collar_cvar99_pct": 61.52,
+      "unhedged_var99_pct": 74.2,
+      "collar_var99_pct": 54.05,
+      "unhedged_cvar99_pct": 83.37,
+      "collar_cvar99_pct": 61.91,
       "cvar_reduction_pct": 25.7,
-      "unhedged_liq_prob_pct": 0.18,
+      "unhedged_liq_prob_pct": 0.19,
       "collar_liq_prob_pct": 0.0
     },
     {
       "rho": 0.9,
       "leverage": 2.5,
-      "basis_miss_prob_pct": 0.94,
-      "unhedged_var99_pct": 73.46,
-      "collar_var99_pct": 57.09,
-      "unhedged_cvar99_pct": 82.81,
-      "collar_cvar99_pct": 67.37,
-      "cvar_reduction_pct": 18.6,
-      "unhedged_liq_prob_pct": 0.18,
-      "collar_liq_prob_pct": 0.02
+      "basis_miss_prob_pct": 1.02,
+      "unhedged_var99_pct": 74.2,
+      "collar_var99_pct": 57.81,
+      "unhedged_cvar99_pct": 83.37,
+      "collar_cvar99_pct": 67.0,
+      "cvar_reduction_pct": 19.6,
+      "unhedged_liq_prob_pct": 0.19,
+      "collar_liq_prob_pct": 0.01
     },
     {
       "rho": 0.75,
       "leverage": 2.5,
-      "basis_miss_prob_pct": 2.35,
-      "unhedged_var99_pct": 73.46,
-      "collar_var99_pct": 62.95,
-      "unhedged_cvar99_pct": 82.81,
-      "collar_cvar99_pct": 72.0,
-      "cvar_reduction_pct": 13.1,
-      "unhedged_liq_prob_pct": 0.18,
-      "collar_liq_prob_pct": 0.03
+      "basis_miss_prob_pct": 2.54,
+      "unhedged_var99_pct": 74.2,
+      "collar_var99_pct": 62.87,
+      "unhedged_cvar99_pct": 83.37,
+      "collar_cvar99_pct": 73.08,
+      "cvar_reduction_pct": 12.3,
+      "unhedged_liq_prob_pct": 0.19,
+      "collar_liq_prob_pct": 0.04
     },
     {
       "rho": 0.55,
       "leverage": 2.5,
-      "basis_miss_prob_pct": 4.23,
-      "unhedged_var99_pct": 73.46,
-      "collar_var99_pct": 67.08,
-      "unhedged_cvar99_pct": 82.81,
-      "collar_cvar99_pct": 77.23,
-      "cvar_reduction_pct": 6.7,
-      "unhedged_liq_prob_pct": 0.18,
-      "collar_liq_prob_pct": 0.09
+      "basis_miss_prob_pct": 4.58,
+      "unhedged_var99_pct": 74.2,
+      "collar_var99_pct": 68.55,
+      "unhedged_cvar99_pct": 83.37,
+      "collar_cvar99_pct": 78.22,
+      "cvar_reduction_pct": 6.2,
+      "unhedged_liq_prob_pct": 0.19,
+      "collar_liq_prob_pct": 0.08
     },
     {
       "rho": 0.35,
       "leverage": 2.5,
-      "basis_miss_prob_pct": 6.11,
-      "unhedged_var99_pct": 73.46,
-      "collar_var99_pct": 70.15,
-      "unhedged_cvar99_pct": 82.81,
-      "collar_cvar99_pct": 80.31,
-      "cvar_reduction_pct": 3.0,
-      "unhedged_liq_prob_pct": 0.18,
-      "collar_liq_prob_pct": 0.13
+      "basis_miss_prob_pct": 6.62,
+      "unhedged_var99_pct": 74.2,
+      "collar_var99_pct": 70.91,
+      "unhedged_cvar99_pct": 83.37,
+      "collar_cvar99_pct": 80.95,
+      "cvar_reduction_pct": 2.9,
+      "unhedged_liq_prob_pct": 0.19,
+      "collar_liq_prob_pct": 0.14
     }
   ],
   "firewall_matrix": [
@@ -401,6 +402,148 @@
       "net_jump_var_pct": null
     }
   ],
+  "pyth_multi_asset_matrix": [
+    {
+      "pair": "SOL/USD",
+      "drift_market_index": 0,
+      "account": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+      "feed_id_hex": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d",
+      "verified": true,
+      "rebalance_allowed": false,
+      "guard_status": "STALE_ORACLE_BLOCKED (6009)",
+      "spot_price_usd": 60.248351,
+      "conf_bps": 5,
+      "publish_time": 1798515967,
+      "age_sec": 2592,
+      "error_code": 6009
+    },
+    {
+      "pair": "BTC/USD",
+      "drift_market_index": 1,
+      "account": "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo",
+      "feed_id_hex": "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
+      "verified": true,
+      "rebalance_allowed": false,
+      "guard_status": "STALE_ORACLE_BLOCKED (6009)",
+      "spot_price_usd": 49165.496992,
+      "conf_bps": 8,
+      "publish_time": 1798518451,
+      "age_sec": 110,
+      "error_code": 6009
+    },
+    {
+      "pair": "ETH/USD",
+      "drift_market_index": 2,
+      "account": "42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC",
+      "feed_id_hex": "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
+      "verified": true,
+      "rebalance_allowed": false,
+      "guard_status": "STALE_ORACLE_BLOCKED (6009)",
+      "spot_price_usd": 1528.301401,
+      "conf_bps": 7,
+      "publish_time": 1798444841,
+      "age_sec": 73722,
+      "error_code": 6009
+    }
+  ],
+  "carry_breakeven_matrix": [
+    {
+      "regime": "1.5x LONG",
+      "leverage": 1.5,
+      "direction": "LONG",
+      "hedge_cost_pct": 1.56,
+      "daily_carry_pct": -0.0434,
+      "breakeven_days": null,
+      "unhedged_jvar_pct": 27.0,
+      "protected_jvar_pct": 15.0,
+      "feasible": true,
+      "reason": "OK"
+    },
+    {
+      "regime": "1.5x SHORT",
+      "leverage": 1.5,
+      "direction": "SHORT",
+      "hedge_cost_pct": 1.56,
+      "daily_carry_pct": 0.0434,
+      "breakeven_days": 35.94,
+      "unhedged_jvar_pct": 27.0,
+      "protected_jvar_pct": 15.0,
+      "feasible": true,
+      "reason": "OK"
+    },
+    {
+      "regime": "2.0x LONG",
+      "leverage": 2.0,
+      "direction": "LONG",
+      "hedge_cost_pct": 2.73,
+      "daily_carry_pct": -0.0579,
+      "breakeven_days": null,
+      "unhedged_jvar_pct": 36.0,
+      "protected_jvar_pct": 15.0,
+      "feasible": true,
+      "reason": "OK"
+    },
+    {
+      "regime": "2.0x SHORT",
+      "leverage": 2.0,
+      "direction": "SHORT",
+      "hedge_cost_pct": 2.73,
+      "daily_carry_pct": 0.0579,
+      "breakeven_days": 47.17,
+      "unhedged_jvar_pct": 36.0,
+      "protected_jvar_pct": 15.0,
+      "feasible": true,
+      "reason": "OK"
+    },
+    {
+      "regime": "2.5x LONG",
+      "leverage": 2.5,
+      "direction": "LONG",
+      "hedge_cost_pct": 3.9,
+      "daily_carry_pct": -0.0723,
+      "breakeven_days": null,
+      "unhedged_jvar_pct": 45.0,
+      "protected_jvar_pct": 15.0,
+      "feasible": true,
+      "reason": "OK"
+    },
+    {
+      "regime": "2.5x SHORT",
+      "leverage": 2.5,
+      "direction": "SHORT",
+      "hedge_cost_pct": 3.9,
+      "daily_carry_pct": 0.0723,
+      "breakeven_days": 53.9,
+      "unhedged_jvar_pct": 45.0,
+      "protected_jvar_pct": 15.0,
+      "feasible": true,
+      "reason": "OK"
+    },
+    {
+      "regime": "3.0x LONG",
+      "leverage": 3.0,
+      "direction": "LONG",
+      "hedge_cost_pct": 5.07,
+      "daily_carry_pct": -0.0868,
+      "breakeven_days": null,
+      "unhedged_jvar_pct": 54.0,
+      "protected_jvar_pct": 15.0,
+      "feasible": true,
+      "reason": "OK"
+    },
+    {
+      "regime": "3.0x SHORT",
+      "leverage": 3.0,
+      "direction": "SHORT",
+      "hedge_cost_pct": 5.07,
+      "daily_carry_pct": 0.0868,
+      "breakeven_days": 58.4,
+      "unhedged_jvar_pct": 54.0,
+      "protected_jvar_pct": 15.0,
+      "feasible": true,
+      "reason": "OK"
+    }
+  ],
   "multi_catalyst_basket": {
     "policy": {
       "max_single_leg_pct": 55.0,
@@ -411,45 +554,45 @@
     "plan": {
       "feasible": true,
       "reason": "OK",
-      "total_shares_usd": 60200.0,
-      "total_hedge_cost_usd": 7284.73,
-      "total_hedge_cost_pct": 7.28,
+      "total_shares_usd": 59000.0,
+      "total_hedge_cost_usd": 7353.27,
+      "total_hedge_cost_pct": 7.35,
       "unhedged_jump_loss_pct": 36.0,
-      "protected_jump_loss_pct": 14.98,
-      "max_leg_concentration_pct": 35.14,
+      "protected_jump_loss_pct": 14.99,
+      "max_leg_concentration_pct": 34.47,
       "legs": [
         {
           "label": "Will there be no change in Fed interest rates after the January 2027 meeting?",
           "source": "Polymarket Live",
-          "shares_e6": 21153627163,
-          "event_prob_bps": 1050,
-          "coverage_weight_bps": 4253,
-          "shares_usd": 21153.63,
-          "prob_pct": 10.5,
-          "coverage_weight_pct": 42.53,
-          "cost_usd": 2221.13
+          "shares_e6": 20293665353,
+          "event_prob_bps": 1150,
+          "coverage_weight_bps": 4545,
+          "shares_usd": 20293.67,
+          "prob_pct": 11.5,
+          "coverage_weight_pct": 45.45,
+          "cost_usd": 2333.77
         },
         {
           "label": "Global tariff / CPI surprise shock triggers risk-off?",
           "source": "Stress Fallback",
-          "shares_e6": 20144817750,
+          "shares_e6": 19969385134,
           "event_prob_bps": 1200,
           "coverage_weight_bps": 4686,
-          "shares_usd": 20144.82,
+          "shares_usd": 19969.39,
           "prob_pct": 12.0,
           "coverage_weight_pct": 46.86,
-          "cost_usd": 2417.38
+          "cost_usd": 2396.33
         },
         {
           "label": "Crypto macro drawdown / BTC below stress level?",
           "source": "Stress Fallback",
-          "shares_e6": 18901555086,
+          "shares_e6": 18736949513,
           "event_prob_bps": 1400,
           "coverage_weight_bps": 5216,
-          "shares_usd": 18901.56,
+          "shares_usd": 18736.95,
           "prob_pct": 14.0,
           "coverage_weight_pct": 52.16,
-          "cost_usd": 2646.22
+          "cost_usd": 2623.17
         }
       ]
     },
@@ -457,27 +600,27 @@
       "paths": 10000,
       "rho_jump_catalyst": 0.78,
       "rho_inter_catalyst": 0.45,
-      "equal_budget_usd": 7284.73,
-      "single_budget_usd": 7284.73,
+      "equal_budget_usd": 7353.27,
+      "single_budget_usd": 7353.27,
       "unhedged": {
         "var99_pct": 63.28,
         "cvar99_pct": 68.56,
         "liq_prob_pct": 0.0
       },
       "single_catalyst_v02": {
-        "var99_pct": 65.79,
-        "cvar99_pct": 72.73,
-        "liq_prob_pct": 0.01,
-        "cond_basis_miss_pct": 56.11,
-        "cvar_reduction_pct": -6.1
+        "var99_pct": 65.54,
+        "cvar99_pct": 72.27,
+        "liq_prob_pct": 0.0,
+        "cond_basis_miss_pct": 53.57,
+        "cvar_reduction_pct": -5.4
       },
       "basket_v03": {
-        "var99_pct": 54.56,
-        "cvar99_pct": 61.96,
-        "liq_prob_pct": 0.01,
-        "cond_all_miss_pct": 12.61,
-        "basis_miss_cut_vs_single_pct": 77.5,
-        "cvar_reduction_pct": 9.6
+        "var99_pct": 54.87,
+        "cvar99_pct": 61.75,
+        "liq_prob_pct": 0.0,
+        "cond_all_miss_pct": 11.96,
+        "basis_miss_cut_vs_single_pct": 77.7,
+        "cvar_reduction_pct": 9.9
       }
     },
     "drift_cpi_preview": {
@@ -487,13 +630,13 @@
       "market": "SOL-PERP (index 0)",
       "direction": "LONG",
       "order_type": "Limit + max_ts (bit_flags=0x00)",
-      "base_asset_amount": 3335445782328,
-      "base_asset_sol": 3335.4458,
-      "limit_price_usd": 60.0819,
+      "base_asset_amount": 3324059208142,
+      "base_asset_sol": 3324.0592,
+      "limit_price_usd": 60.2877,
       "slippage_cap_bps": 20,
-      "max_ts": 1798332066,
+      "max_ts": 1798518626,
       "ix_len": 48,
-      "ix_data_hex": "45a15dca787e4cb901010001389f0f980803000004c7940300000000000000000001a25e306b00000000000000000000"
+      "ix_data_hex": "45a15dca787e4cb901010001ce495ef105030000f6ea9703000000000000000000016237336b00000000000000000000"
     }
   }
 }

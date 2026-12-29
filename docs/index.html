@@ -241,7 +241,7 @@
           <a id="sol-pill" class="pill pill-ok" href="https://explorer.solana.com/?cluster=devnet" target="_blank" rel="noreferrer">
             Solana Devnet: checking...
           </a>
-          <span class="pill pill-accent">u128 SBF Risk Firewall · 0 Floats</span>
+          <span class="pill pill-accent">v1.0.0 Final Release · u128 SBF Risk Firewall</span>
           <button id="refresh-btn" type="button" class="btn btn-primary">Refresh Devnet &amp; Perps</button>
         </div>
       </div>
@@ -455,6 +455,58 @@
             <div class="firewall-console mono" id="drift-hex" style="margin: 4px 0 0; word-break: break-all; font-size: 11px;">
               Loading Drift v2 place_perp_order Borsh payload...
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="two-col">
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">Multi-Asset Pyth Receiver PriceUpdateV2 Matrix (v1.0.0)</h2>
+            <span class="pill pill-accent">SOL · BTC · ETH Devnet</span>
+          </div>
+          <p class="section-desc">
+            Every feed is parsed by the exact <span class="mono">u128</span> Pyth Receiver verifier (<span class="mono">rec5EKMG...</span>,
+            <span class="mono">VerificationLevel::Full</span>, exact 32-byte <span class="mono">feed_id</span>, confidence cap &le;100 bps,
+            staleness &le;60s). Lagging feeds fail closed with <span class="mono">6009</span>.
+          </p>
+          <div class="table-wrap">
+            <table class="tabular">
+              <thead>
+                <tr>
+                  <th>Feed</th>
+                  <th class="num">Devnet Price</th>
+                  <th class="num">Conf</th>
+                  <th>Fail-Closed Guard</th>
+                </tr>
+              </thead>
+              <tbody id="pyth-multi-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">Funding-Carry Break-Even &amp; Tail Efficiency (v1.0.0)</h2>
+            <span class="pill pill-ok">1.5x–3.0x Long / Short</span>
+          </div>
+          <p class="section-desc">
+            Maps optimal binary hedge cost against signed perpetual funding carry across leverage regimes so treasuries know exact
+            carry break-even days before deploying capital.
+          </p>
+          <div class="table-wrap">
+            <table class="tabular">
+              <thead>
+                <tr>
+                  <th>Regime</th>
+                  <th class="num">Hedge Cost</th>
+                  <th class="num">Daily Carry</th>
+                  <th class="num">Break-Even</th>
+                  <th class="num">Net VaR</th>
+                </tr>
+              </thead>
+              <tbody id="carry-body"></tbody>
+            </table>
           </div>
         </div>
       </section>
@@ -883,6 +935,55 @@
         driftHex.textContent = `[DRIFT V2 place_perp_order · ${dr.ix_len || 48}B] 0x${dr.ix_data_hex || ""}`;
       }
 
+      function renderMultiAssetAndCarry() {
+        const pythBody = document.getElementById("pyth-multi-body");
+        if (pythBody) {
+          pythBody.replaceChildren();
+          const feeds = (snapshot && snapshot.pyth_multi_asset_matrix) || [];
+          for (const f of feeds) {
+            const tr = document.createElement("tr");
+            const pTd = document.createElement("td");
+            if (f.account) {
+              const a = el("a", "mono", f.pair);
+              a.href = `https://explorer.solana.com/address/${encodeURIComponent(f.account)}?cluster=devnet`;
+              a.target = "_blank";
+              a.rel = "noreferrer";
+              a.style.color = "var(--accent)";
+              pTd.appendChild(a);
+            } else {
+              pTd.appendChild(el("span", "mono", f.pair));
+            }
+            tr.appendChild(pTd);
+            tr.appendChild(el("td", "num mono", f.spot_price_usd ? `$${Number(f.spot_price_usd).toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "--"));
+            tr.appendChild(el("td", "num", `${Number(f.conf_bps || 0)} bps`));
+            const gTd = document.createElement("td");
+            gTd.appendChild(el("span", f.rebalance_allowed ? "tag tag-ok" : "tag tag-warn", f.guard_status || "OFFLINE"));
+            tr.appendChild(gTd);
+            pythBody.appendChild(tr);
+          }
+        }
+
+        const carryBody = document.getElementById("carry-body");
+        if (carryBody) {
+          carryBody.replaceChildren();
+          const rows = (snapshot && snapshot.carry_breakeven_matrix) || [];
+          for (const r of rows) {
+            const tr = document.createElement("tr");
+            tr.appendChild(el("td", "mono", r.regime));
+            tr.appendChild(el("td", "num", `${Number(r.hedge_cost_pct).toFixed(2)}%`));
+            const cTd = el("td", "num", `${r.daily_carry_pct >= 0 ? "+" : ""}${Number(r.daily_carry_pct).toFixed(3)}%`);
+            cTd.style.color = r.daily_carry_pct >= 0 ? "var(--ok)" : "var(--bad)";
+            tr.appendChild(cTd);
+            const beText = !r.feasible
+              ? `Blocked (${r.reason || "Cap"})`
+              : (r.breakeven_days != null ? `${Number(r.breakeven_days).toFixed(1)}d` : "Event Hedge");
+            tr.appendChild(el("td", "num mono", beText));
+            tr.appendChild(el("td", "num", `${Number(r.protected_jvar_pct).toFixed(1)}%`));
+            carryBody.appendChild(tr);
+          }
+        }
+      }
+
       function renderBasisStressTable() {
         const tbody = document.getElementById("basis-body");
         if (!tbody) return;
@@ -993,6 +1094,17 @@
           { symbol: "SOL-PERP", coin: "SOL", direction: "LONG + PUT-EVENT", mark_price: 57.85, signed_carry_apr_pct: -2.7, catalyst_question: "Fed no change after Jan 2027 meeting?", catalyst_prob_pct: 20.5, hedge_cost_pct: 5.42, unhedged_jvar_pct: 36.0, protected_jvar_pct: 15.0, firewall_ok: true, firewall_reason: "OK" },
           { symbol: "BTC-PERP", coin: "BTC", direction: "LONG + PUT-EVENT", mark_price: 47223.0, signed_carry_apr_pct: 15.0, catalyst_question: "Bitcoin dip to $35k by Dec 31, 2026?", catalyst_prob_pct: 10.5, hedge_cost_pct: 2.45, unhedged_jvar_pct: 36.0, protected_jvar_pct: 15.0, firewall_ok: true, firewall_reason: "OK" },
         ],
+        pyth_multi_asset_matrix: [
+          { pair: "SOL/USD", account: "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE", spot_price_usd: 60.25, conf_bps: 5, rebalance_allowed: true, guard_status: "LIVE_GUARD_PASS", error_code: 0 },
+          { pair: "BTC/USD", account: "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo", spot_price_usd: 49155.89, conf_bps: 7, rebalance_allowed: true, guard_status: "LIVE_GUARD_PASS", error_code: 0 },
+          { pair: "ETH/USD", account: "42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC", spot_price_usd: 1528.30, conf_bps: 7, rebalance_allowed: false, guard_status: "STALE_ORACLE_BLOCKED (6009)", error_code: 6009 },
+        ],
+        carry_breakeven_matrix: [
+          { regime: "1.5x SHORT", hedge_cost_pct: 2.63, daily_carry_pct: 0.054, breakeven_days: 48.7, protected_jvar_pct: 15.0, feasible: true, reason: "OK" },
+          { regime: "2.0x SHORT", hedge_cost_pct: 4.61, daily_carry_pct: 0.072, breakeven_days: 64.0, protected_jvar_pct: 15.0, feasible: true, reason: "OK" },
+          { regime: "2.5x LONG", hedge_cost_pct: 6.59, daily_carry_pct: -0.090, breakeven_days: null, protected_jvar_pct: 15.0, feasible: true, reason: "OK" },
+          { regime: "3.0x SHORT", hedge_cost_pct: 8.56, daily_carry_pct: 0.108, breakeven_days: 79.3, protected_jvar_pct: 15.0, feasible: true, reason: "OK" },
+        ],
         basis_risk_stress: [
           { rho: 1.0, basis_miss_prob_pct: 0.0, unhedged_cvar99_pct: 87.39, collar_cvar99_pct: 63.62, cvar_reduction_pct: 27.2, collar_liq_prob_pct: 0.0 },
           { rho: 0.75, basis_miss_prob_pct: 4.19, unhedged_cvar99_pct: 87.39, collar_cvar99_pct: 79.4, cvar_reduction_pct: 9.1, collar_liq_prob_pct: 0.06 },
@@ -1049,6 +1161,7 @@
         renderDevnetProof();
         renderCollarsTable();
         renderMultiCatalystBasket();
+        renderMultiAssetAndCarry();
         renderBasisStressTable();
         await probeLiveRpcAndPerps();
       }

@@ -389,3 +389,58 @@ def test_v03_multi_catalyst_copula_reduces_basis_miss_and_basket_keeper_fail_clo
     ix_bytes = bytes.fromhex(fresh["borsh_ix_hex"])
     _, _, leg0_cov_bps = struct.unpack_from("<QHH", ix_bytes, 13)
     assert leg0_cov_bps == fresh["legs"][0]["coverage_weight_bps"]
+
+
+def test_v100_multi_asset_pyth_and_carry_breakeven_matrix(monkeypatch):
+    import tailcollar_engine.keeper as keeper_mod
+    from tailcollar_engine.keeper import PYTH_DEVNET_FEEDS, fetch_multi_asset_pyth_devnet_quotes
+    from tailcollar_engine.simulator import build_carry_breakeven_matrix
+
+    assert [pair for pair, _, _, _ in PYTH_DEVNET_FEEDS] == ["SOL/USD", "BTC/USD", "ETH/USD"]
+
+    # Positive funding: SHORT earns carry (finite breakeven), LONG pays carry (None)
+    v = _base_vault()
+    rows_pos = build_carry_breakeven_matrix(v, spot_e6=60_000_000, event_prob_bps=1_800, funding_rate_hourly=0.000015)
+    assert len(rows_pos) == 8
+    short_2x = next(r for r in rows_pos if r["regime"] == "2.0x SHORT")
+    long_2x = next(r for r in rows_pos if r["regime"] == "2.0x LONG")
+    assert short_2x["feasible"] and short_2x["daily_carry_pct"] > 0 and short_2x["breakeven_days"] is not None
+    assert long_2x["feasible"] and long_2x["daily_carry_pct"] < 0 and long_2x["breakeven_days"] is None
+    assert short_2x["protected_jvar_pct"] <= 15.0
+
+    # Negative funding symmetry: LONG earns carry (finite breakeven), SHORT pays carry (None)
+    rows_neg = build_carry_breakeven_matrix(v, spot_e6=60_000_000, event_prob_bps=1_800, funding_rate_hourly=-0.000015)
+    long_neg = next(r for r in rows_neg if r["regime"] == "2.0x LONG")
+    short_neg = next(r for r in rows_neg if r["regime"] == "2.0x SHORT")
+    assert long_neg["daily_carry_pct"] > 0 and long_neg["breakeven_days"] is not None
+    assert short_neg["daily_carry_pct"] < 0 and short_neg["breakeven_days"] is None
+
+    # Infeasible regime MUST return breakeven_days = None
+    infeas = build_carry_breakeven_matrix(v, spot_e6=60_000_000, event_prob_bps=4_000, funding_rate_hourly=0.00002)
+    assert any((not r["feasible"]) and (r["breakeven_days"] is None) for r in infeas)
+
+    # Verify offline snapshot includes v1.0.0 release_version & carry_breakeven_matrix
+    snap = run_tailcollar_snapshot(include_live_feeds=False)
+    assert snap["release_version"] == "1.0.0"
+    assert len(snap["carry_breakeven_matrix"]) == 8
+
+    # Deterministic multi-asset guard tests covering LIVE_GUARD_PASS (0), STALE (6009), FUTURE (6010) & age_sec=None (6009)
+    mock_quotes = iter([
+        {"verified": True, "spot_price_usd": 60.0, "conf_bps": 4, "publish_time": 1000, "age_sec": 5, "error_code": 0},
+        {"verified": True, "spot_price_usd": 50000.0, "conf_bps": 5, "publish_time": 900, "age_sec": 180, "error_code": 0},
+        {"verified": True, "spot_price_usd": 1500.0, "conf_bps": 6, "publish_time": 1100, "age_sec": -25, "error_code": 0},
+    ])
+    monkeypatch.setattr(keeper_mod, "fetch_live_pyth_devnet_quote", lambda **_: next(mock_quotes))
+    guarded = fetch_multi_asset_pyth_devnet_quotes(max_staleness_sec=60)
+    assert guarded[0]["rebalance_allowed"] is True and guarded[0]["error_code"] == 0
+    assert guarded[1]["rebalance_allowed"] is False and guarded[1]["error_code"] == 6009
+    assert guarded[2]["rebalance_allowed"] is False and guarded[2]["error_code"] == 6010
+
+    # age_sec=None MUST fail closed with 6009
+    monkeypatch.setattr(
+        keeper_mod,
+        "fetch_live_pyth_devnet_quote",
+        lambda **_: {"verified": True, "spot_price_usd": 60.0, "conf_bps": 4, "publish_time": 0, "age_sec": None, "error_code": 0},
+    )
+    missing_age = fetch_multi_asset_pyth_devnet_quotes(max_staleness_sec=60)
+    assert all((not q["rebalance_allowed"]) and q["error_code"] == 6009 for q in missing_age)
